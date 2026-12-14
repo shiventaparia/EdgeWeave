@@ -1,4 +1,6 @@
-# PYNQ-Z2 bring-up draft (not built in Vivado or loaded onto a board)
+# Optional VIO and ILA debug design
+
+For the tested standalone build and button sequence, start with [LAB.md](LAB.md). The instructions below concern a separate unbuilt debug design.
 
 Requires a PYNQ-Z2, its power connection and USB-JTAG, plus Vivado with the Zynq-7000 parts and hardware drivers. No Linux image, microSD, external probes, sensors or PMOD wiring. Only the reference clock pin is constrained. Confirm board availability, board identity and Vivado version before using. This tests internal nodes, not pad timing or electrical behavior.
 

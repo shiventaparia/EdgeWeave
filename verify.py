@@ -21,14 +21,19 @@ def write_hex(path, source):
     return len(words)
 
 
-def simulate(directory, name, *options, args=(), quiet=False):
+def simulate(directory, name, *options, args=(), quiet=False, netlist=None):
     iv = [os.environ.get("IVERILOG", "iverilog")]
     vv = [os.environ.get("VVP", "vvp")]
     if base := os.environ.get("IVL_BASE"):
         iv.extend(["-B", base])
         vv.extend(["-M", base])
     folder = "fpga" if name == "tb_wrapper" else "sim"
-    files = [ROOT / folder / f"{name}.v", CORE, WRAPPER]
+    files = [ROOT / folder / f"{name}.v"]
+    files.extend([netlist] if netlist else [CORE, WRAPPER])
+    if name == "tb_selftest":
+        from fpga.rom import generate
+        generate(directory / "commands.mem")
+        files.append(ROOT / "fpga/selftest.v")
     if name == "tb_wrapper":
         files.append(ROOT / "fpga/pynq_demo.v")
     subprocess.run([*iv, "-g2012", "-s", name, *options, "-o", "test.vvp", *files],
@@ -104,6 +109,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demo", action="store_true", help="only replay the I2C timing experiment")
     parser.add_argument("--sweep", action="store_true", help="assemble every I2C address/index pair")
+    parser.add_argument("--netlist", type=Path, help="compare an additional self-contained wrapper netlist with RTL")
     args = parser.parse_args()
     if not args.demo:
         subprocess.run([sys.executable, "-B", "-m", "unittest"], cwd=ROOT, check=True)
@@ -122,12 +128,23 @@ def main():
             size = write_hex(directory / "sim" / (source.stem + ".hex"),
                              source.read_text(encoding="utf-8"))
             print(f"{source.name}: {size} words", flush=True)
+        if args.netlist:
+            simulate(directory, "tb_i2c_transfer", "-DTT_TOP", args=["+trace=rtl.txt"], quiet=True)
+            simulate(directory, "tb_i2c_transfer", "-DTT_TOP", args=["+trace=gates.txt"],
+                     netlist=args.netlist.resolve(), quiet=True)
+            reference = (directory / "rtl.txt").read_text().splitlines()
+            gates = (directory / "gates.txt").read_text().splitlines()
+            if len(reference) != 22218 or reference != gates or any(
+                    "x" in row.lower() or "z" in row.lower() for row in gates):
+                raise ValueError("I2C netlist trace invalid or differs from RTL")
+            print("PASS wrapper netlist matches RTL for 22218 I2C cycles", flush=True)
+            simulate(directory, "tb_selftest", netlist=args.netlist.resolve())
         if args.demo:
             compare_i2c(directory)
             return
         for mode in (1, 2, 3):
             write_hex(directory / f"sim/spi_{mode}.hex", spi(0xd6, mode))
-        for name in ("tb", "tb_capacity", "tb_buses", "tb_i2c_transfer", "tb_reload"):
+        for name in ("tb_selftest", "tb", "tb_capacity", "tb_buses", "tb_i2c_transfer", "tb_reload"):
             simulate(directory, name)
         compare_i2c(directory)
         for image, source in (("pulse", "pulse_lane1"), ("uart", "uart_a6_125m")):

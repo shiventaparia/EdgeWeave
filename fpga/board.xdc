@@ -1,0 +1,12 @@
+set_property IOSTANDARD LVCMOS33 [get_ports *]
+set_property PACKAGE_PIN H16 [get_ports sysclk]
+create_clock -name ref125 -period 8.000 [get_ports sysclk]
+set_property PACKAGE_PIN D19 [get_ports btn0]
+set_property PACKAGE_PIN D20 [get_ports btn1]
+set_property PACKAGE_PIN R14 [get_ports {led[0]}]
+set_property PACKAGE_PIN P14 [get_ports {led[1]}]
+set_property PACKAGE_PIN N16 [get_ports {led[2]}]
+set_property PACKAGE_PIN M14 [get_ports {led[3]}]
+# Asynchronous pushbuttons and human-visible indicators only.
+set_false_path -from [get_ports {btn0 btn1}]
+set_false_path -to [get_ports {led[*]}]

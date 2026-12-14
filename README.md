@@ -4,6 +4,10 @@ EdgeWeave is a programmable pin engine for the [Jane Street Protocol Emulator AS
 
 **Can a timing bug hide behind the right byte?** In the I²C demo, the correct program and a deliberately faulty copy both read `0x4C` and report success. The faulty copy releases the clock a cycle late. A trace comparison catches the difference.
 
+## PYNQ-Z2 lab
+
+[Run the standalone board test](fpga/LAB.md) to see UART, a deliberate timeout and SPI in one FPGA configuration. Hold BTN0 through a BTN1 reset to inject a return-path fault.
+
 ## Replay the timing experiment
 
 Run from the repository root with Python 3.10+ and Icarus Verilog (`iverilog` and `vvp` on PATH). The Python tools use only the standard library. Use `python3` if that is your interpreter name.
@@ -54,9 +58,21 @@ python verify.py --sweep
 
 The first command runs 20 Python tests. The second includes them and runs the RTL suites. The optional sweep also assembles all 32,768 I²C address/index encodings, which occupy 186–208 words. The runner creates all simulator inputs in a temporary directory and prints the RTL hashes.
 
+### Check a synthesized wrapper
+
+With Yosys on PATH, run in a fresh working tree from the repository root.
+
+~~~sh
+mkdir build_pynq_check
+yosys -p "read_verilog rtl/edgeweave.v rtl/tt_um_edgeweave.v; synth -top tt_um_edgeweave; check -assert; write_verilog -noattr build_pynq_check/netlist.v"
+python verify.py --netlist build_pynq_check/netlist.v --demo
+~~~
+
+This compares the generic synthesized wrapper and RTL through their pins for 22,218 I2C cycles, then runs the three board scenarios against the same netlist. It checks functional behavior before technology mapping. The official IHP flow separately requires the physical netlist and foundry cell models.
+
 ## Physical implementation
 
-This is an RTL prototype. The [earlier CMOS5L mapping](CHECKPOINT_05.md) reported 24,965 cells and 0.503 mm² of summed cell area. The official 8×4 GDS run, timing closure, precheck and gate-level results remain outstanding. The [PYNQ-Z2 wrapper](fpga/README.md) has simulation coverage with stubbed debug IP. Board measurements remain outstanding.
+This is an RTL prototype. The [earlier CMOS5L mapping](CHECKPOINT_05.md) reported 24,965 cells and 0.503 mm² of summed cell area. The official 8×4 GDS run, timing closure, precheck and gate-level results remain outstanding. The [standalone PYNQ-Z2 build](fpga/LAB.md) passed Vivado routing, timing and board-model simulation. The separate [debug wrapper](fpga/README.md) has simulation coverage with stubbed debug IP. Board measurements remain outstanding.
 
 ## License and AI use
 
