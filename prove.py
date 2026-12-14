@@ -1,0 +1,81 @@
+"""Prove control and pad invariants with Yosys SAT. No FPGA or PDK needed."""
+import argparse
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parent
+
+PROPERTIES = """
+  reg started = 0;
+  always @(posedge clk) begin
+    started <= 1;
+    if (!started) assume(!rst_n);
+    if (started) begin
+      assert(length <= 256);
+      assert(parser == IDLE || parser == LOAD_WORD || parser == LOAD_OD);
+      assert(parser != LOAD_WORD || (loading && length < 256 && parts <= 5));
+      assert(parser != LOAD_OD || parts <= 1);
+      assert(!committed || (!loading && length != 0));
+      assert(!busy || (committed && parser == IDLE && status == 0));
+      assert(busy || (pad_oe == 0 && pad_out == 0));
+      assert((pad_oe & pad_out & od) == 0);
+      assert(budget <= WATCHDOG);
+      if (!$past(rst_n)) begin
+        assert(!busy && !committed && !loading && length == 0);
+        assert(!h_ack && status == 0 && od == 0);
+      end else begin
+        assert(h_ack == $past(req_s));
+        if ($past(busy)) begin
+          assert(od == $past(od) && length == $past(length));
+          if ($past(stop_now)) assert(!busy && status == 7);
+          else if ($past(budget) == 0) assert(!busy && status == 4);
+          else if (busy) assert(budget == $past(budget) - 1);
+        end else if (busy) begin
+          assert($past(committed && request && parser == IDLE && h_data == 3));
+          assert(budget == WATCHDOG && pc == 0 && samples == 0);
+        end
+      end
+    end
+  end
+"""
+
+
+def replace_once(source, key, replacement):
+    if source.count(key) != 1:
+        raise ValueError(f"RTL changed, review proof instrumentation for {key!r}")
+    return source.replace(key, replacement)
+
+
+def instrument(source):
+    # Every fetch can return a fresh arbitrary word, even at the same PC.
+    # This includes all possible contents of the real instruction store.
+    source = replace_once(source, "wire [23:0] op = mem[pc[ADDR_BITS-1:0]];",
+                          "(* anyseq *) wire [23:0] op;")
+    return replace_once(source, "endmodule", PROPERTIES + "\nendmodule")
+
+
+def run(source, mutation=False):
+    with TemporaryDirectory(prefix="edgeweave-proof-") as tmp:
+        Path(tmp, "proof.v").write_text(source)
+        script = ("read_verilog -formal proof.v; prep -top edgeweave; "
+                  "opt_clean -purge; sat -set-assumes -prove-asserts "
+                  + ("-seq 65 -falsify" if mutation else
+                     "-tempinduct -seq 2 -maxsteps 10 -verify"))
+        result = subprocess.run(["yosys", "-p", script], cwd=tmp,
+                                capture_output=True, text=True, timeout=120)
+        marker = "model found: FAIL!" if mutation else "Induction step proven: SUCCESS!"
+        if result.returncode or marker not in result.stdout:
+            raise RuntimeError(result.stdout[-1500:] + result.stderr[-1200:])
+        print("PASS", marker, flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mutation", action="store_true", help="also break the open-drain guard")
+    args = parser.parse_args()
+    rtl = instrument((ROOT / "rtl/edgeweave.v").read_text())
+    run(rtl)
+    if args.mutation:
+        print("Negative control: require a counterexample with the open-drain guard removed")
+        run(replace_once(rtl, "if (|(drive_oe & drive_data & od))", "if (1'b0)"), True)

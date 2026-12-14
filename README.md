@@ -13,8 +13,10 @@ EdgeWeave is a programmable pin engine for the [Jane Street Protocol Emulator AS
 Run from the repository root with Python 3.10+ and Icarus Verilog (`iverilog` and `vvp` on PATH). The Python tools use only the standard library. Use `python3` if that is your interpreter name.
 
 ```sh
-python verify.py --demo
+python verify.py --demo --report edgeweave-trace.html
 ```
+
+Open the generated HTML file offline. Jump between changed clock edges, or zoom out to the entire read. Choose a fresh output filename each run. Omit the report option for terminal output only.
 
 The demo compares a 242-word reference with a 202-word loop on the Tiny Tapeout wrapper, then deliberately moves one clock from the high phase into the low phase in a temporary copy. On the unstretched read, the first mismatch appears at cycle **3,719** relative to RUN. Each digit represents a clock tick. The arrow marks the first difference.
 
@@ -57,6 +59,16 @@ python verify.py --sweep
 ```
 
 The first command runs 20 Python tests. The second includes them and runs the RTL suites. The optional sweep also assembles all 32,768 I²C address/index encodings, which occupy 186–208 words. The runner creates all simulator inputs in a temporary directory and prints the RTL hashes.
+
+### Can arbitrary firmware leave a pin driven?
+
+Run **python prove.py --mutation** with Yosys (tested with 0.23). [The proof](prove.py) uses temporal induction after a synchronous reset. Each instruction fetch is a fresh arbitrary 24-bit word, even if the program jumps back to the same address. The host request, nibble and pad inputs can change each cycle. No well-behaved firmware assumption is needed.
+
+* An idle engine has zero output enables. No enabled open-drain lane drives a high value.
+* Only a committed image can start. The loader cannot append past the 256-word limit. The open-drain mask and length remain stable during execution.
+* Each continuing busy cycle consumes one unit of budget. A zero budget terminates the run on the next edge, with reset and STOP taking priority. A new RUN can start again.
+
+The optional negative control removes the open-drain guard in a temporary copy. Success requires a counterexample within 65 steps. The solver prints FAIL for that intentionally unsafe design. The abstraction covers digital control safety. It cannot establish RAM contents, protocol timing, metastability behavior or physical electrical limits.
 
 ### Check a synthesized wrapper
 

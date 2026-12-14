@@ -46,7 +46,7 @@ def simulate(directory, name, *options, args=(), quiet=False, netlist=None):
         print(run.stdout, end="", flush=True)
 
 
-def mutation_test(directory, reference):
+def mutation_test(directory, reference, report):
     """Inject a timing error into a temporary copy of the compact firmware."""
     source = (ROOT / "examples/i2c_reg_read.ew").read_text(encoding="utf-8")
     prefix, body = source.split("read_bit:\n")
@@ -74,11 +74,15 @@ def mutation_test(directory, reference):
 
     if clock(expected) != "00000111111" or clock(observed) != "00000011111":
         raise ValueError(f"unexpected mutation at cycle {first}: {observed[first]}")
+    if report:
+        from trace_view import render
+        render(report, expected, observed, first)
+        print(f"Saved offline trace viewer to {report}")
     print(f"PASS mutation detected at run-relative cycle {first} despite matching byte 4C")
     print(f"SCL original  {clock(expected)}\nSCL shifted   {clock(observed)}\n                   ^")
 
 
-def compare_i2c(directory):
+def compare_i2c(directory, report):
     """Both programs see the same targets. Include timeout and NACK paths."""
     image = directory / "sim/i2c_reg_read.hex"
     compact = image.read_bytes()
@@ -102,7 +106,7 @@ def compare_i2c(directory):
         if before != after or any(c in after.lower() for c in "xz"):
             raise ValueError(f"I2C trace row {index}: {before!r} vs {after!r}")
     print(f"PASS I2C {len(actual)} matching cycles, including final releases", flush=True)
-    mutation_test(directory, actual)
+    mutation_test(directory, actual, report)
 
 
 def main():
@@ -110,6 +114,7 @@ def main():
     parser.add_argument("--demo", action="store_true", help="only replay the I2C timing experiment")
     parser.add_argument("--sweep", action="store_true", help="assemble every I2C address/index pair")
     parser.add_argument("--netlist", type=Path, help="compare an additional self-contained wrapper netlist with RTL")
+    parser.add_argument("--report", type=Path, help="write an offline HTML trace viewer to a new file")
     args = parser.parse_args()
     if not args.demo:
         subprocess.run([sys.executable, "-B", "-m", "unittest"], cwd=ROOT, check=True)
@@ -140,13 +145,13 @@ def main():
             print("PASS wrapper netlist matches RTL for 22218 I2C cycles", flush=True)
             simulate(directory, "tb_selftest", netlist=args.netlist.resolve())
         if args.demo:
-            compare_i2c(directory)
+            compare_i2c(directory, args.report)
             return
         for mode in (1, 2, 3):
             write_hex(directory / f"sim/spi_{mode}.hex", spi(0xd6, mode))
         for name in ("tb_selftest", "tb", "tb_capacity", "tb_buses", "tb_i2c_transfer", "tb_reload"):
             simulate(directory, name)
-        compare_i2c(directory)
+        compare_i2c(directory, args.report)
         for image, source in (("pulse", "pulse_lane1"), ("uart", "uart_a6_125m")):
             write_hex(directory / f"{image}.hex",
                       (ROOT / "fpga" / f"{source}.ew").read_text(encoding="utf-8"))
