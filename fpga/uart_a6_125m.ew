@@ -1,0 +1,24 @@
+# A6 (LSB first), one idle bit followed by 8N1; 1085 clocks/bit.
+drive 1,1
+delay 1084
+drive 1,0
+delay 1084
+drive 1,0
+delay 1084
+drive 1,1
+delay 1084
+drive 1,1
+delay 1084
+drive 1,0
+delay 1084
+drive 1,0
+delay 1084
+drive 1,1
+delay 1084
+drive 1,0
+delay 1084
+drive 1,1
+delay 1084
+drive 1,1
+delay 1084
+halt

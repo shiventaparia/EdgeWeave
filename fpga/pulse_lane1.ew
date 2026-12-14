@@ -1,0 +1,6 @@
+# Lane 1 (bit 1), high pulse 800 clocks = 6.4 us at 125 MHz.
+drive 2,2
+delay 799
+drive 2,0
+delay 50
+halt
