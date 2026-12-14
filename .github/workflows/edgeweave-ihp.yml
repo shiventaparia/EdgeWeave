@@ -1,0 +1,73 @@
+name: EdgeWeave IHP layout and checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/edgeweave-ihp.yml']
+permissions:
+  contents: read
+concurrency:
+  group: edgeweave-ihp
+  cancel-in-progress: false
+jobs:
+  gds:
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: TinyTapeout/ttihp-verilog-template
+          ref: 3b87b05b738e62103995470f655c4d218d6407fb
+          path: tt-template
+          persist-credentials: false
+      - name: Prepare 8x4 EdgeWeave overlay
+        run: |
+          python3 asic/prepare_template.py tt-template
+          mkdir src docs test
+          cp tt-template/info.yaml .
+          cp tt-template/src/config.json rtl/*.v src/
+          cp tt-template/docs/info.md docs/
+          cp tt-template/test/{Makefile,tb.v,test.py,requirements.txt} test/
+          sha256sum src/*.v
+      - uses: TinyTapeout/tt-gds-action@715292c32fb10dbb8efe8e4378e66828e6977c05
+        with:
+          pdk: ihp-sg13cmos5l
+          tools-ref: a329b99ef7e38e8c7953c06e2a02fb94bf67dbdd
+  precheck:
+    needs: gds
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    steps:
+      - uses: TinyTapeout/tt-gds-action/precheck@715292c32fb10dbb8efe8e4378e66828e6977c05
+        with:
+          tools-ref: a329b99ef7e38e8c7953c06e2a02fb94bf67dbdd
+  gl_test:
+    needs: gds
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: TinyTapeout/ttihp-verilog-template
+          ref: 3b87b05b738e62103995470f655c4d218d6407fb
+          path: tt-template
+          persist-credentials: false
+      - name: Prepare 8x4 EdgeWeave overlay
+        run: |
+          python3 asic/prepare_template.py tt-template
+          mkdir src docs test
+          cp tt-template/info.yaml .
+          cp tt-template/src/config.json rtl/*.v src/
+          cp tt-template/docs/info.md docs/
+          cp tt-template/test/{Makefile,tb.v,test.py,requirements.txt} test/
+          sha256sum src/*.v
+      - uses: TinyTapeout/tt-gds-action/gl_test@715292c32fb10dbb8efe8e4378e66828e6977c05
