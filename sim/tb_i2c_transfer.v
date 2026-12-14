@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 module tb_i2c_transfer;
-  localparam WORDS=242;
+  parameter WORDS=202;
   reg clk=0; always #42 clk=~clk;
   reg rst_n=0, req=0, target_sda=0, target_scl=0, armed=0;
   reg [3:0] host=0;
@@ -28,6 +28,20 @@ module tb_i2c_transfer;
   reg read_not_acked=0;
   reg [7:0] target_data=8'hb3;
   time released,bus_high;
+  // Compare observable outputs from the run acknowledgment onward.
+  // Loading has a different duration for each program.
+  integer trace=0;
+  string trace_file;
+  reg previous_busy = 0;
+  initial if ($value$plusargs("trace=%s", trace_file)) begin
+    trace = $fopen(trace_file, "w");
+    if (!trace) $fatal(1, "cannot open trace");
+  end
+  always @(negedge clk) begin
+    if (trace && (busy || previous_busy))
+      $fstrobe(trace, "%b %h %h %h %b%b", busy, status, oe, value, scl, sda);
+    previous_busy <= busy;
+  end
   task nib;
     input [3:0] v;
     begin @(negedge clk); host=v; #7; req=~req; wait(ack===req); @(negedge clk); end
@@ -50,6 +64,8 @@ module tb_i2c_transfer;
          oe!==0 || (expect_status!=2 && target_sda!==0))
         $fatal(1,"status %h START %0d STOP %0d OE %h slave SDA %b",
                status,starts,stops,oe,target_sda);
+      // Record final status before sample reads or the next target stimulus.
+      #1;
 `ifdef TT_TOP
       read_sample=1; upper=0; #2; samples[3:0]=uo[3:0];
       upper=1; #2; samples[7:4]=uo[3:0];

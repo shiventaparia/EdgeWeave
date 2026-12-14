@@ -59,6 +59,16 @@ def assemble(text):
 if __name__ == "__main__":
     p=argparse.ArgumentParser()
     p.add_argument("source",type=Path)
-    args=p.parse_args()
-    for w in assemble(args.source.read_text()):
-        print(f"{w:06x}")
+    p.add_argument("--host", metavar="OD_MASK", type=lambda value: int(value, 0),
+                   help="print host load nibbles with this open-drain mask, omitting RUN")
+    args = p.parse_args()
+    try:
+        words = assemble(args.source.read_text(encoding="utf-8-sig"))
+        if args.host is None:
+            for word in words:
+                print(f"{word:06x}")
+        else:
+            from fpga.host_nibbles import load_commands
+            print(load_commands(words, args.host))
+    except ValueError as error:
+        p.error(str(error))

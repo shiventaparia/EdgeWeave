@@ -1,16 +1,29 @@
 """Generate bus programs for the generic EdgeWeave ISA."""
-from assemble import assemble
+import argparse
 from pathlib import Path
 
-def spi(tx):
-    # CS=3, SCK=2, MISO=1, MOSI=0. 12 clocks low + high.
-    seq = ["drive 13,8", "delay 5"]
-    for n in range(7,-1,-1):
-        b = tx >> n & 1
-        seq += [f"drive 13,{b}", "delay 11", f"drive 13,{b|4}",
+from assemble import assemble
+
+def spi(tx, mode=0):
+    """One full-duplex MSB-first byte, 12 cycles per half-period."""
+    if not 0 <= tx <= 255 or mode not in range(4):
+        raise ValueError("expected byte and SPI mode 0..3")
+    # CSn=3, SCK=2, MISO=1, MOSI=0. Bit 1 of mode is CPOL.
+    idle = (mode >> 1) << 2
+    phase = mode & 1
+    launch = idle ^ (phase << 2)
+    capture = launch ^ 4
+    seq = [f"drive 13,{8 | idle}", "delay 5"]
+    if phase:
+        seq += [f"drive 13,{idle}", "delay 11"]
+    for n in range(7, -1, -1):
+        bit = (tx >> n) & 1
+        seq += [f"drive 13,{launch | bit}", "delay 11", f"drive 13,{capture | bit}",
                 "delay 9", "sample 1", "delay 0"]
-    seq += ["drive 13,0", "delay 11", "drive 13,8", "delay 5", "halt"]
-    return "\n".join(seq)+"\n"
+    if not phase:
+        seq += [f"drive 13,{idle}", "delay 11"]
+    seq += [f"drive 13,{8 | idle}", "delay 5", "halt"]
+    return "\n".join(seq) + "\n"
 
 def i2c_address(dev):
     # SCL=1, SDA=0, both open-drain. Fixed 7-bit address + write bit.
@@ -27,7 +40,7 @@ def i2c_address(dev):
             "drive 1,0","wait 1,1,256","delay 54","drive 0,0","delay 60","halt"]
     return "\n".join(seq)+"\n"
 
-def i2c_write_read(dev, register):
+def i2c_write_read(dev, register, *, unrolled=False):
     """Write a register index, then read one byte with a repeated START."""
     if not (0 <= dev <= 127 and 0 <= register <= 255):
         raise ValueError("expected 7-bit address and 8-bit register")
@@ -35,11 +48,11 @@ def i2c_write_read(dev, register):
     seq = ["wait 1,1,256", "wait 0,1,256", "delay 60", "drive 1,0",
            "delay 60", "drive 3,0"]
     low_oe = 3
-    def pulse(sda, sample=False):
+    def pulse(sda, sample=False, low_delay=64):
         nonlocal low_oe
         if low_oe != 2|sda:
             seq.append(f"drive {2|sda},0")
-        seq.extend(["delay 64", f"drive {sda},0",
+        seq.extend([f"delay {low_delay}", f"drive {sda},0",
                     "wait 1,1,256", "delay 54"])
         if sample: seq.append("sample 0")
         seq.append(f"drive {2|sda},0")
@@ -58,16 +71,54 @@ def i2c_write_read(dev, register):
                 "delay 54","drive 1,0","delay 60","drive 3,0"])
     low_oe = 3
     write(dev<<1|1)
-    for _ in range(8):
-        pulse(0, True)
-    pulse(0)  # released SDA is master NACK for the final byte
+    if unrolled:
+        # Checkpoint 05 baseline for the cycle-by-cycle comparison.
+        for _ in range(8):
+            pulse(0, True)
+        pulse(0)
+    else:
+        # COUNT and each LOOP take one clock from the next SCL-low delay.
+        # The last LOOP falls through to the released-SDA master NACK.
+        seq.extend(["count 8", "read_bit:"])
+        pulse(0, True, low_delay=63)
+        seq.append("loop read_bit")
+        pulse(0, low_delay=63)
     seq.extend(stop() + ["halt", "nack:"] + stop() + ["halt 1"])
     return "\n".join(seq)+"\n"
 
 
-if __name__=="__main__":
-    for name,src in {"spi_d6":spi(0xd6), "i2c_a4":i2c_address(0x52), "i2c_reg_read":i2c_write_read(0x52,0x19)}.items():
-        words=assemble(src)
-        Path(f"examples/{name}.ew").write_text(src)
+def main():
+    parser = argparse.ArgumentParser(
+        description="Print one EdgeWeave assembly program. With no arguments regenerate bus fixtures.")
+    sub = parser.add_subparsers(dest="protocol")
+    spi_args = sub.add_parser("spi", help="send one byte and sample a reply")
+    spi_args.add_argument("mode", type=int, choices=range(4))
+    spi_args.add_argument("byte", type=lambda x: int(x, 0))
+    read_args = sub.add_parser("i2c", help="write a register index and read one byte")
+    read_args.add_argument("device", type=lambda x: int(x, 0))
+    read_args.add_argument("register", type=lambda x: int(x, 0))
+    args = parser.parse_args()
+    try:
+        if args.protocol == "spi":
+            print(spi(args.byte, args.mode), end="")
+            return
+        if args.protocol == "i2c":
+            print(i2c_write_read(args.device, args.register), end="")
+            return
+    except ValueError as error:
+        parser.error(str(error))
+
+    examples = {"spi_d6": spi(0xd6), "i2c_a4": i2c_address(0x52),
+                "i2c_reg_read": i2c_write_read(0x52, 0x19)}
+    for name, source in examples.items():
+        Path(f"examples/{name}.ew").write_text(source, encoding="ascii", newline="\n")
+    for mode in (1, 2, 3):
+        examples[f"spi_{mode}"] = spi(0xd6, mode)
+    for name, source in examples.items():
+        words = assemble(source)
         Path(f"sim/{name}.hex").write_text("".join(f"{w:06x}\n" for w in words))
-        print(name,len(words))
+        print(name, len(words))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,11 +1,35 @@
-# Frozen-image verification checkpoint
+# How to tell whether two pin programs are equivalent
 
-The extra post-freeze program will implement 1-Wire reset/presence and a single externally powered DS18B20 Read ROM transaction, with decoded ROM CRC checked by the host. Do not implement this program or tune RTL for it before freezing the core. An independent capture checker may be developed now; it does not drive the bus or encode the instruction set.
+## An experiment with a negative control
 
-Use one small waveform schema for both simulation and board capture: timestamp, observed pad value, and (where available) host output enable. Compare timing windows to the part datasheet; report capture resolution and calibrate the timestamp baseline. Do not substitute exact simulator cycles for physical timing tolerance. Stamp the build and log the same bitstream hash across program reloads.
+The I²C register read at [checkpoint 05](https://github.com/shiventaparia/EdgeWeave/blob/8cbfd78b4940c83d7d6e4bd6a55b71e523010548/examples/i2c_reg_read.ew) used 242 of 256 words. Its read phase repeated six instructions eight times. Replacing those 48 words with `COUNT`, one six-word body and `LOOP` frees 40 words. Each word costs one APPEND command and six data nibbles. That saves 280 handshakes and leaves 54 words available in this image.
 
-The reset/presence checker currently verifies only the reset and presence timings of synthetic waveforms. It reports the first timestamp where a fault can be identified and distinguishes incomplete captures from observed timeouts. Tests mutate boundary timestamps by one nanosecond and remove or stick the presence pulse. No device, RTL, or FPGA waveform has been tested. Physical capture needs a clear host-release reference and separate rise-time characterization.
+Every instruction has a timing cost. `COUNT` occupies the first clock of the first low phase. Each `LOOP` occupies the first clock of the following low phase, including the final fall-through to the master NACK. The low delay drops from 64 to 63 for both the data loop and NACK. The silicon still has a 256-word store. This optimization affects program density and load time.
 
-Implementation decisions: one halted-only loader, initially 64 x 24 bits of program memory, executable only after an explicit valid commit, generic atomic mask/value/OE update, synchronized pin samples, bounded waits, and off-chip traces. Capacity must be measured with assembled examples and actual synthesis; no area claim yet. For Tiny Tapeout, harden the loader/UART slice early under the official CMOS5L template rather than waiting on all protocols.
+[Run the experiment](verify.py) with `python verify.py --demo`. It checks a SHA-256 of the original assembled hex, runs that image on the bare engine and runs the compact image through the Tiny Tapeout wrapper. The same [target and bus monitor](sim/tb_i2c_transfer.v) drive both experiments. They use the pins, without peeking at the instruction pointer or program RAM.
 
-Source: [DS18B20 datasheet, AC Electrical Characteristics and Fig. 2](https://www.analog.com/media/en/technical-documentation/data-sheets/DS18B20.pdf); [official Tiny Tapeout flow](https://github.com/TinyTapeout/ttihp-verilog-template/blob/main/.github/workflows/gds.yaml).
+| Target behavior | Required observation |
+| --- | --- |
+| Return `B3` and stretch SCL during the read | `A4 19`, repeated START, `A5 B3`, controller NACK, STOP, status 1 |
+| Return `4C` at normal speed | The same program returns a different byte and releases the bus |
+| NACK the write address, register or read address | STOP at the rejected stage, status 8 in each case |
+| Hold SCL low at entry or during the read | Bounded wait ends with status 2 and all output enables clear |
+
+Every falling edge of the engine clock from RUN acknowledgment through the first idle cycle contributes one row. Each row contains busy, status, output enables, output values, SCL and SDA. This catches a controller driving low even when the target also holds a line low. Load time is outside the comparison. The monitor checks the completed sample byte separately, through the wrapper's nibble selector for the compact image. Unknown or high-impedance trace digits fail the comparison.
+
+**Negative control.** A temporary program adds one clock to the low delay and removes one from the high delay in the read loop. It still passes the transaction checker. On the unstretched second transaction the frame length and returned byte agree, while the first differing SCL rise is one tick late at cycle 3,719 (zero-based). The demo fails if this mutation goes undetected. The equivalence check covers the seven listed scenarios.
+
+## Changing the source of timing
+
+The [reload test](sim/tb_reload.v) begins with a UART transmitter. It loads a receiver into the same instance while halted, then loads PS/2. During both receive programs a separate assertion checks that every output enable stays clear.
+
+- **UART RX.** The firmware checks the start midpoint at tick 52, samples data at ticks 156 through 884 in steps of 104, then checks the stop at 988. Ticks are relative to synchronized start detection. A separate driver sends each byte at 101.9, 104 and 106.1 clocks per bit. The chosen start phases lie on opposite sides of a sampling edge. The test covers 768 valid frames plus a short false start and a low stop bit.
+- **PS/2 RX.** The device supplies 11 bits, least-significant data bit first, with odd parity. The firmware waits for each falling edge, then samples synchronized data. Two copies of the loop encode even and odd parity. A sampled one branches to the other loop's decrement instruction. A zero falls through to its own. When the count reaches zero, `JPIN` validates the parity and stop bits without consuming sample storage. [PS/2 frame timing](https://www-ug.eecg.toronto.edu/msl/nios_devices/datasheets/PS2%20Protocol.htm)
+- **Fault cases.** For PS/2 the 256 payloads use four start phases across the sweep and deterministic high/low intervals of 360–600 ticks. At 12 MHz these correspond to 30–50 µs. For `1C` each of the 11 bits is flipped in turn. Each corrupted frame must report 8. Every prefix of length 0–10 and a stuck-low clock must report 2. A clean retry must succeed. Odd parity can miss even numbers of data errors.
+- **SPI.** A separate [target](sim/tb_buses.v) decodes MOSI on rising edges for modes 0 and 3 and falling edges for modes 1 and 2. It drives MISO on the opposite edge, with the initial bit ready for phase zero. The checker requires 16 edges under chip select and measures each half-period. This tests one transmitted byte and every reply in each mode. The Python assembler test also generates every transmit byte.
+
+The testbenches scale time. Real pad timing, oscillator jitter and metastability margins require physical characterization. The earlier [Python sketch](model.py) operates on tuples. The experiments above execute assembled 24-bit words in Verilog. The optional I²C sweep checks capacity, including reserved address encodings, without sending transactions to devices.
+
+## Remaining physical experiment
+
+For an independent post-freeze exercise, retain the final bitstream and ISA hashes before implementing 1-Wire reset/presence and a single externally powered DS18B20 Read ROM transaction. Check the ROM CRC on the host. Record timestamps, observed pad values and available output enables across program reloads. Measure capture resolution and rise time against the device timing windows. The current [presence checker](wire_scoreboard.py) covers synthetic waveforms only. [DS18B20 datasheet](https://www.analog.com/media/en/technical-documentation/data-sheets/DS18B20.pdf)

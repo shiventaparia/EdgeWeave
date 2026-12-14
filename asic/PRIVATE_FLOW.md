@@ -1,6 +1,6 @@
 # Private 8×4 physical-flow handoff
 
-Do not put this project in a public repo before Shiven approves publication. A GitHub private run is also an upload; ask first. Get approval separately for spending, if needed.
+The public source tree contains the RTL and local simulation suite. This historical handoff describes a separate private template checkout for physical design.
 
 1. Clone official ttihp-verilog-template at 3b87b05b738e62103995470f655c4d218d6407fb and apply `python3 asic/prepare_template.py /path/to/clone --private-ci` locally from this package. This disables automatic runs and the Pages viewer; verify the repo is private and has no outside collaborators before uploading. The official flow will use standard Ubuntu 26.04, ttihp27a, IHP SG13CMOS5L and LibreLane 3.1.0rc1. Track exact action/support-tool revisions resolved by the run.
 2. Verify current standard-runner quota, artifact storage and spending limits before triggering. A third-party example on the same shuttle took ~418 runner-minutes for GDS/precheck/GLS, but our time and storage are unknown and that example's full logs exceed the 500 MB Free allowance. If the account lacks headroom, stop and choose another private path rather than enabling spend. Shorten permitted artifact retention and remove unneeded artifacts after retaining required evidence privately.

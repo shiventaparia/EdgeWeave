@@ -64,6 +64,16 @@ module tb;
    pad_in=0; repeat(4) @(negedge clk);
    n(3); expect_stop(2);
    $display("PASS synchronized wait, sample, and timeout");
+   // n(3) returns immediately before observation 1. A change before
+   // observation 10 passes the two input flops in time for observation 12.
+   n(3); repeat(9) @(negedge clk); pad_in=1;
+   expect_stop(1); if(samples!==1) $fatal(1,"last legal observation missed");
+   pad_in=0; repeat(4) @(negedge clk);
+   n(3); repeat(10) @(negedge clk); pad_in=1;
+   expect_stop(2); if(samples!==0) $fatal(1,"late sample accepted");
+   n(0); word(24'h310000); word(0); n(2); n(3); expect_stop(5);
+   n(0); word(24'hf00000); word(0); n(2); n(3); expect_stop(5);
+   $display("PASS WAIT deadline, one-cycle miss, zero budget and illegal opcode");
    n(4); n(0); n(1); n(0); word(24'h100101); word(0); n(2); n(3); expect_stop(3);
    $display("PASS illegal open-drain drive is rejected");
    n(0); word(24'h100202); word(24'h200080); word(0); n(2); n(3);

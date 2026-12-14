@@ -1,34 +1,63 @@
-# EdgeWeave | Programmable protocol emulator
-Private, AI-assisted **Verilog prototype** with a separate early Python model. UART TX, full-duplex SPI mode 0 and an I²C register-index write followed by a repeated-START one-byte read pass RTL simulation. There is no verified layout, official precheck, board run or fabricated silicon.
+# EdgeWeave
 
-## The entry
-One deterministic pin engine runs different programs without changing its hardware. The judging demo should start with UART, SPI and I²C, then load an unfamiliar pulse-width protocol into the exact same synthesized image. Pair that with a robustness demo: an externally held clock causes bounded timeout and pin release, rather than a permanent bus hang.
+EdgeWeave is a programmable pin engine for the [Jane Street Protocol Emulator ASIC Competition](https://blog.janestreet.com/protocol-emulator-asic-competition/). A host loads 24-bit instructions into a 256-word store. The same eight pins can transmit a UART frame, follow a keyboard clock or wait for an I²C target to release a line.
 
-## Reproduce checkpoint 05
+**Can a timing bug hide behind the right byte?** In the I²C demo, the correct program and a deliberately faulty copy both read `0x4C` and report success. The faulty copy releases the clock a cycle late. A trace comparison catches the difference.
 
-Install Python 3.10+ and Icarus Verilog, then run `sh sim/run.sh`. For the test matrix, area comparison and remaining risks, see [CHECKPOINT_05.md](CHECKPOINT_05.md). For host commands and ISA encoding, see [RTL_CHECKPOINT.md](RTL_CHECKPOINT.md).
+## Replay the timing experiment
 
-## Earlier Python model
-Run `python3 -m unittest -v` (Python 3.10+, no packages). Tests cover a fixed 8N1 UART byte, SPI mode 0 transmit edges, an abstract I²C ACK clock with external stretching and timeout, rejection of a push-pull high on an open-drain pin, a watchdog limiting a blocked wait, and an extra pulse-width format on the same interpreter.
+Run from the repository root with Python 3.10+ and Icarus Verilog (`iverilog` and `vvp` on PATH). The Python tools use only the standard library. Use `python3` if that is your interpreter name.
 
-The model assumes ideal pulled-up inputs and intentionally does **not** model pad delay, push-pull contention, synchronizer latency, metastability, a full I²C transaction, hardware performance, or resource usage. Its tuple programs are illustrative, not assembled binary and not yet suitable as a final ISA specification.
+```sh
+python verify.py --demo
+```
 
-## Architecture and next work
-- First map a small fixed-width ISA: masked pin update, pin sample, delay, bounded pin wait, register bit/shift operations, decrement/branch, halt and defined illegal-op behavior. Confirm the exact instruction encoding after sizing the real programs; do not treat the unrolled model as a memory budget.
-- One engine first. An atomic output and direction update avoids transient levels on open-drain pins. External pad inputs need synchronizers; document their delay and test phase offsets. A host-independent timeout and watchdog put output enables into the released state; distinguish timeout from contention, which this hardware cannot assume it can detect.
-- Load test programs into writable instruction memory via a documented narrow host interface while halted; then verify load/readback and start. Do not put UART/SPI/I²C-specific logic in the RTL datapath. Begin with a small standard-cell RAM and synthesize before choosing its final size; evaluate an IHP macro only if resources require it.
-- Expose a bounded set of sample results and fault/status flags. Do not add a large on-chip trace buffer until the flow leaves room; use a simulator and external analyzer for detailed traces.
+The demo compares a 242-word reference with a 202-word loop on the Tiny Tapeout wrapper, then deliberately moves one clock from the high phase into the low phase in a temporary copy. On the unstretched read, the first mismatch appears at cycle **3,719** relative to RUN. Each digit represents a clock tick. The arrow marks the first difference.
 
-## Evidence gates
-1. **RTL + tests:** clocked core and loader, compare edge traces with a separate protocol checker, assert release on illegal opcode/reset/timeout and open-drain safety. Verify UART RX/TX framing, SPI modes and I²C START/address/data/ACK/STOP separately. Add randomized data and phase checks. Report exact tested coverage, not a blanket compliance claim.
-2. **FPGA:** prototype it on the PYNQ-Z2, drive an independently checked peripheral, record logic traces and prove different programs run without rebuilding the bitstream. Verify board pin constraints and signal levels before wiring.
-3. **ASIC:** integrate the official CMOS5L template, check area/timing early, pass the official 8×4 flow and precheck, and run gate-level tests. No claims of timing closure, tapeout or fabricated silicon until verified.
-4. **Submission + résumé:** reproducible public repo at submission (not published yet), clean ISA docs, assembler and runnable examples, test/coverage evidence, timing/area results, and a short same-bitstream demo. Disclose AI help as requested by the organizer. Track what Shiven personally designs, debugs and measures for accurate résumé bullets.
+```text
+SCL original  00000111111
+SCL shifted   00000011111
+                   ^
+```
 
-## Primary sources
-- [Jane Street rules and judging](https://blog.janestreet.com/protocol-emulator-asic-competition/)
-- [Tiny Tapeout contest and submission checklist](https://www.tinytapeout.com/competitions/jane-street-tt-protocol-emulator/)
-- [IHP Verilog template](https://github.com/TinyTapeout/ttihp-verilog-template)
-- [RP2040 programmable I/O baseline](https://www.raspberrypi.com/documentation/pico-sdk/hardware.html)
+The two correct images match on **22,218 cycles** across seven scenarios. The shorter program saves 40 words and 280 host handshakes per load. It has the same execution time on these traces. [Experiment design and limits](VERIFICATION_PLAN.md)
 
-The organizer’s Jan 18, 2027 11:59 pm Anywhere on Earth deadline is Jan 19, 5:29 pm IST. Set a personal submission target before that. AI use is allowed with disclosure. No signup, public sharing, or submission has been performed.
+## What runs on the engine
+
+| Firmware | Words | Evidence from RTL simulation |
+| --- | ---: | --- |
+| [UART TX](examples/uart_a6.ew) / [RX](examples/uart_rx.ew) | 23 / 12 | TX `A6` decoded at bit centers. RX checked all 256 bytes at three bit periods, plus a false start and a bad stop. |
+| [SPI controller](bus_examples.py) | 55 | Modes 0–3. In each mode the controller sends `D6` and accepts all 256 return bytes at 12 clocks per half-period. |
+| [I²C register read](examples/i2c_reg_read.ew) | 202 | Register `19` at address `52` (hex), repeated START, replies `B3` and `4C`, target NACKs, stretching and stuck SCL. |
+| [PS/2 receive](examples/ps2_rx.ew) | 27 | All 256 payloads on a device-supplied clock. Rejects all 11 single-bit flips in one test frame and times out on incomplete frames. |
+
+[One simulation](sim/tb_reload.v) runs UART TX, UART RX and PS/2 RX consecutively on one instance without a reset. PS/2 needs odd parity. The program uses the instruction address as one bit of state, so it can check parity while keeping all eight payload bits. The RTL is byte-for-byte the [original core](https://github.com/shiventaparia/EdgeWeave/blob/8cbfd78b4940c83d7d6e4bd6a55b71e523010548/rtl/edgeweave.v).
+
+## Try a different transaction
+
+```sh
+python bus_examples.py spi 3 0xA6 > transfer.ew
+python assemble.py transfer.ew
+python bus_examples.py i2c 0x52 0x19 > read.ew
+python assemble.py read.ew --host 0x03
+```
+
+Use UTF-8 redirection, available in Bash and PowerShell 7. The first assembly command emits hex words. The second emits host nibbles with lanes 0 and 1 marked open-drain. Send each nibble with a request/acknowledge handshake and check status before sending RUN (`3`). [ISA, pinout and loader](RTL_CHECKPOINT.md)
+
+## Reproduce the checks
+
+```sh
+python -m unittest -v
+python verify.py
+python verify.py --sweep
+```
+
+The first command runs 20 Python tests. The second includes them and runs the RTL suites. The optional sweep also assembles all 32,768 I²C address/index encodings, which occupy 186–208 words. The runner creates all simulator inputs in a temporary directory and prints the RTL hashes.
+
+## Physical implementation
+
+This is an RTL prototype. The [earlier CMOS5L mapping](CHECKPOINT_05.md) reported 24,965 cells and 0.503 mm² of summed cell area. The official 8×4 GDS run, timing closure, precheck and gate-level results remain outstanding. The [PYNQ-Z2 wrapper](fpga/README.md) has simulation coverage with stubbed debug IP. Board measurements remain outstanding.
+
+## License and AI use
+
+The RTL, software, tests and documentation are licensed under [Apache-2.0](LICENSE). AI assistance was used to develop and revise the RTL, firmware, assembler, testbenches, verification experiments and documentation. The measurements above come from reproducible simulations and software checks.

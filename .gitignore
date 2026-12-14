@@ -1,0 +1,7 @@
+__pycache__/
+*.vcd
+*.vvp
+sim/*.hex
+sim/*-results.txt
+asic/*-stat.txt
+asic/*-mapped-wrapper.txt

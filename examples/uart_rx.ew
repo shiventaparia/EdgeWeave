@@ -1,0 +1,15 @@
+# UART 8N1 on lane 0, 104 clocks per bit. Start with an idle line.
+wait 0,1,1200
+wait 0,0,60000
+delay 51
+jpin 0,1,bad         # reject a false start at tick 52
+count 8
+data:
+    delay 102
+    sample 0         # ticks 156, 260, ... 884
+    loop data
+delay 102
+jpin 0,0,bad         # require stop at tick 988
+halt
+bad:
+    halt 1

@@ -1,6 +1,8 @@
 import unittest
+from pathlib import Path
+from fpga.host_nibbles import load_commands
 from assemble import assemble
-from bus_examples import i2c_write_read
+from bus_examples import i2c_write_read, spi
 
 class AssemblerTests(unittest.TestCase):
     def test_baseline_encodings_preserved(self):
@@ -18,8 +20,31 @@ class AssemblerTests(unittest.TestCase):
             with self.subTest(source=source[:20]), self.assertRaises(ValueError):
                 assemble(source)
 
+    def test_host_frame(self):
+        self.assertEqual(load_commands([0x100300], 3), "4 0 3 0 1 1 0 0 3 0 0 2")
+        self.assertEqual(load_commands([0]), "0 1 0 0 0 0 0 0 2")
+        self.assertEqual(len(load_commands([0] * 256, 255).split()), 1797)
+        for words, mask in (([], 0), ([0]*257, 0), ([1 << 24], 0), ([0], 256)):
+            with self.assertRaises(ValueError):
+                load_commands(words, mask)
+
+    def test_examples_match_generator(self):
+        examples = Path(__file__).parent / "examples"
+        for name, source in (("spi_d6", spi(0xd6)),
+                             ("i2c_reg_read", i2c_write_read(0x52, 0x19))):
+            self.assertEqual((examples / (name + ".ew")).read_text(), source)
+
+    def test_spi_format(self):
+        for mode in range(4):
+            for byte in range(256):
+                self.assertEqual(len(assemble(spi(byte, mode))), 55)
+        for byte, mode in ((-1, 0), (256, 0), (0, -1), (0, 4)):
+            with self.assertRaises(ValueError):
+                spi(byte, mode)
+
     def test_i2c_release_image_size(self):
-        self.assertEqual(len(assemble(i2c_write_read(0x52,0x19))),242)
+        self.assertEqual(len(assemble(i2c_write_read(0x52, 0x19))), 202)
+        self.assertEqual(len(assemble(i2c_write_read(0x52, 0x19, unrolled=True))), 242)
 
 if __name__=="__main__":
     unittest.main()

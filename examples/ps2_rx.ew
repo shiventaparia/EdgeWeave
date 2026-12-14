@@ -1,0 +1,41 @@
+# PS/2 device to host, DATA=0 and CLK=1. Both lanes stay released.
+# At 12 MHz allow 5 ms for the first edge, then 100 us per half-cycle.
+wait 1,1,1200
+wait 1,0,60000
+jpin 0,1,bad
+count 8
+
+# The next instruction address encodes running parity. A one changes
+# state, a zero keeps it. Both paths use the same number of cycles.
+even:
+    wait 1,1,1200
+    wait 1,0,1200
+    sample 0
+    jsample 1,to_odd
+to_even:
+    loop even
+    wait 1,1,1200
+    wait 1,0,1200
+    jpin 0,0,bad
+    jmp stop
+
+odd:
+    wait 1,1,1200
+    wait 1,0,1200
+    sample 0
+    jsample 1,to_even
+to_odd:
+    loop odd
+    wait 1,1,1200
+    wait 1,0,1200
+    jpin 0,1,bad
+
+# JPIN checks framing without shifting the received byte out.
+stop:
+    wait 1,1,1200
+    wait 1,0,1200
+    jpin 0,0,bad
+    wait 1,1,1200
+    halt
+bad:
+    halt 1

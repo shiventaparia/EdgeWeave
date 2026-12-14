@@ -1,0 +1,140 @@
+"""Run the complete RTL regression from a clean checkout (Python 3.10+, Icarus)."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+from assemble import assemble
+from bus_examples import i2c_write_read, spi
+
+ROOT = Path(__file__).resolve().parent
+CORE = ROOT / "rtl/edgeweave.v"
+WRAPPER = ROOT / "rtl/tt_um_edgeweave.v"
+
+
+def write_hex(path, source):
+    words = assemble(source)
+    path.write_text("".join(f"{word:06x}\n" for word in words), encoding="ascii", newline="\n")
+    return len(words)
+
+
+def simulate(directory, name, *options, args=(), quiet=False):
+    iv = [os.environ.get("IVERILOG", "iverilog")]
+    vv = [os.environ.get("VVP", "vvp")]
+    if base := os.environ.get("IVL_BASE"):
+        iv.extend(["-B", base])
+        vv.extend(["-M", base])
+    folder = "fpga" if name == "tb_wrapper" else "sim"
+    files = [ROOT / folder / f"{name}.v", CORE, WRAPPER]
+    if name == "tb_wrapper":
+        files.append(ROOT / "fpga/pynq_demo.v")
+    subprocess.run([*iv, "-g2012", "-s", name, *options, "-o", "test.vvp", *files],
+                   cwd=directory, check=True)
+    run = subprocess.run([*vv, "test.vvp", *args], cwd=directory, timeout=120,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if run.returncode or "ERROR:" in run.stdout or "WARNING:" in run.stdout:
+        raise RuntimeError(f"{name} failed:\n{run.stdout}")
+    if not quiet:
+        print(run.stdout, end="", flush=True)
+
+
+def mutation_test(directory, reference):
+    """Inject a timing error into a temporary copy of the compact firmware."""
+    source = (ROOT / "examples/i2c_reg_read.ew").read_text(encoding="utf-8")
+    prefix, body = source.split("read_bit:\n")
+    # Keep the nominal bit duration constant while shifting the rising edge.
+    body = body.replace("delay 63", "delay 64", 1).replace("delay 54", "delay 53", 1)
+    write_hex(directory / "sim/i2c_reg_read.hex", prefix + "read_bit:\n" + body)
+    simulate(directory, "tb_i2c_transfer", "-DTT_TOP", args=["+trace=late.txt"], quiet=True)
+    late = (directory / "late.txt").read_text().splitlines()
+
+    def second_frame(rows):
+        # Each run ends with a row where busy=0. Frame 2 has no stretch.
+        ends = [i for i, row in enumerate(rows) if row.startswith("0 ")]
+        return rows[ends[0]+1:ends[1]+1]
+
+    expected = second_frame(reference)
+    observed = second_frame(late)
+    if len(expected) != len(observed):
+        raise ValueError("mutation changed the unstretched frame length")
+    first = next((i for i, pair in enumerate(zip(expected, observed)) if pair[0] != pair[1]), None)
+    if first is None:
+        raise ValueError("timing mutation went undetected")
+
+    def clock(rows):
+        return "".join(row[-2] for row in rows[first-5:first+6])
+
+    if clock(expected) != "00000111111" or clock(observed) != "00000011111":
+        raise ValueError(f"unexpected mutation at cycle {first}: {observed[first]}")
+    print(f"PASS mutation detected at run-relative cycle {first} despite matching byte 4C")
+    print(f"SCL original  {clock(expected)}\nSCL shifted   {clock(observed)}\n                   ^")
+
+
+def compare_i2c(directory):
+    """Both programs see the same targets. Include timeout and NACK paths."""
+    image = directory / "sim/i2c_reg_read.hex"
+    compact = image.read_bytes()
+    original = i2c_write_read(0x52, 0x19, unrolled=True)
+    size = write_hex(image, original)
+    # Canonical hex of examples/i2c_reg_read.ew in the original 8cbfd78 tree.
+    digest = hashlib.sha256(image.read_bytes()).hexdigest()
+    if digest != "b956b03b4bb0849274278bf6598395acfed1792ba5a1a502ddd226298b3f6151":
+        raise ValueError("checkpoint 05 reference image changed")
+    print(f"I2C baseline ({size} words)", flush=True)
+    simulate(directory, "tb_i2c_transfer", f"-Ptb_i2c_transfer.WORDS={size}",
+             args=["+trace=baseline.txt"], quiet=True)
+    image.write_bytes(compact)
+    print("I2C loop via Tiny Tapeout wrapper", flush=True)
+    simulate(directory, "tb_i2c_transfer", "-DTT_TOP", args=["+trace=compact.txt"])
+    baseline = (directory / "baseline.txt").read_text().splitlines()
+    actual = (directory / "compact.txt").read_text().splitlines()
+    if len(baseline) != 22218 or len(actual) != len(baseline):
+        raise ValueError(f"expected two 22218-row traces, saw {len(baseline)} and {len(actual)}")
+    for index, (before, after) in enumerate(zip(baseline, actual)):
+        if before != after or any(c in after.lower() for c in "xz"):
+            raise ValueError(f"I2C trace row {index}: {before!r} vs {after!r}")
+    print(f"PASS I2C {len(actual)} matching cycles, including final releases", flush=True)
+    mutation_test(directory, actual)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--demo", action="store_true", help="only replay the I2C timing experiment")
+    parser.add_argument("--sweep", action="store_true", help="assemble every I2C address/index pair")
+    args = parser.parse_args()
+    if not args.demo:
+        subprocess.run([sys.executable, "-B", "-m", "unittest"], cwd=ROOT, check=True)
+    if args.sweep:
+        sizes = [len(assemble(i2c_write_read(addr, reg)))
+                 for addr in range(128) for reg in range(256)]
+        print(f"I2C: {len(sizes)} images, {min(sizes)}..{max(sizes)} words", flush=True)
+    # Report the source identity across platforms, including CRLF checkouts.
+    for path in (CORE, WRAPPER):
+        digest = hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+        print(path.name, digest, flush=True)
+    with TemporaryDirectory(prefix="edgeweave-") as temp:
+        directory = Path(temp)
+        (directory / "sim").mkdir()
+        for source in sorted((ROOT / "examples").glob("*.ew")):
+            size = write_hex(directory / "sim" / (source.stem + ".hex"),
+                             source.read_text(encoding="utf-8"))
+            print(f"{source.name}: {size} words", flush=True)
+        if args.demo:
+            compare_i2c(directory)
+            return
+        for mode in (1, 2, 3):
+            write_hex(directory / f"sim/spi_{mode}.hex", spi(0xd6, mode))
+        for name in ("tb", "tb_capacity", "tb_buses", "tb_i2c_transfer", "tb_reload"):
+            simulate(directory, name)
+        compare_i2c(directory)
+        for image, source in (("pulse", "pulse_lane1"), ("uart", "uart_a6_125m")):
+            write_hex(directory / f"{image}.hex",
+                      (ROOT / "fpga" / f"{source}.ew").read_text(encoding="utf-8"))
+        simulate(directory, "tb_wrapper", args=["+pulse=pulse.hex", "+uart=uart.hex"])
+
+
+if __name__ == "__main__":
+    main()
