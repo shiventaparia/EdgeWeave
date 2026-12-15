@@ -90,6 +90,8 @@ This compares the generic synthesized wrapper and RTL through their pins for 22,
 
 **ASIC** &mdash; [Revision 23819e0](https://github.com/shiventaparia/EdgeWeave/actions/runs/49613906670) tests 16 banks at 12 MHz. It preserves 384 local write signals during repair so OpenROAD can route them after bank placement. Local synthesis matched all 9,088 placements. In simulation the IHP cell models matched the reference through three full program loads and a reset during a write. The prepared wrapper matched 22,218 I2C cycles. See the [build record](BUILD_HISTORY.md) for layout, final timing, precheck and gate-level status.
 
+**Post-layout testing** &mdash; The [pin comparison](https://github.com/shiventaparia/EdgeWeave/actions/workflows/routed-pins.yml) runs after the official layout, precheck and gate-level smoke test pass. It compares the routed netlist with its own source revision. The [cell-model rehearsal](https://github.com/shiventaparia/EdgeWeave/actions/runs/49618177465) passed. [How to read the results](VERIFICATION_PLAN.md#post-layout-tests)
+
 **FPGA** &mdash; The [standalone PYNQ-Z2 build](fpga/LAB.md) passed Vivado routing, timing and board-model simulation. The separate [debug wrapper](fpga/README.md) uses stubbed debug IP in simulation. Physical board measurements remain outstanding.
 
 ## Previous builds and why they failed

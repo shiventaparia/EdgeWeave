@@ -16,6 +16,7 @@ The intended effect is to avoid long paths through buffers left behind by the mo
 | Final setup and hold | Awaiting extracted timing at 83.33 ns |
 | Tiny Tapeout precheck | Depends on GDS |
 | Official gate-level smoke test | Depends on GDS |
+| [Routed pin comparison](VERIFICATION_PLAN.md#post-layout-tests) | Depends on successful completion of the official workflow |
 
 A green inspection job means the diagnostic script ran. Only the layout workflow and its same-revision artifacts establish physical results.
 
