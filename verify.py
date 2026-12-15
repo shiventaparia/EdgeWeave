@@ -38,7 +38,12 @@ def simulate(directory, name, *options, args=(), quiet=False, netlist=None):
         files.append(ROOT / "fpga/pynq_demo.v")
     subprocess.run([*iv, "-g2012", "-s", name, *options, "-o", "test.vvp", *files],
                    cwd=directory, check=True)
-    run = subprocess.run([*vv, "test.vvp", *args], cwd=directory, timeout=480 if netlist else 120,
+    # The full UART/PS2 sweep clocks the IHP gate models for 3.8M cycles.
+    timeout = 120
+    if netlist:
+        timeout = 1800 if name == "tb_reload" else 480
+    print(f"Running {name} (timeout {timeout}s)", flush=True)
+    run = subprocess.run([*vv, "test.vvp", *args], cwd=directory, timeout=timeout,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if run.returncode or "ERROR:" in run.stdout or "WARNING:" in run.stdout:
         raise RuntimeError(f"{name} failed:\n{run.stdout}")
