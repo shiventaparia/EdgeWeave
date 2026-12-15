@@ -68,8 +68,16 @@ jobs:
               for bit in range(24):
                   pts=[(x,y) for n,(c,x,y) in pos.items() if "bits["+str(bit)+"].bit_i" in n]
                   if pts: print("bit XY, spread",bit,round(sum(p[0] for p in pts)/len(pts)),round(sum(p[1] for p in pts)/len(pts)),list(map(round,span(pts))))
+              for bits in [4,8,16,32]:
+                  for stride in (1,256//bits):
+                      spans=[]
+                      for w in range(256):
+                          if w//stride%bits: continue
+                          pts=[pos[f"core.words[{w+i*stride}].bits[{b}].bit_i"][1:] for i in range(bits) for b in range(24)]
+                          spans.append(span(pts))
+                      print("Word groups",bits,stride,tuple(round(sum(a)/len(a)) for a in zip(*spans)))
               totals = collections.defaultdict(lambda:[0,0,0])
-              for net in data.split("\nNETS ")[-1].split("END NETS")[0].split("\n- ")[1:]:
+              for net in data.split("\nNETS ")[-1].split("END NETS")[0].split("\n    - ")[1:]:
                   pins = re.findall(r"\( (\S+) (\S+) \)",net.split("+")[0])
                   pts = [pos[n][1:] for n,p in pins if n in pos]
                   if len(pts)<2: continue
