@@ -1,0 +1,37 @@
+name: Inspect cancelled IHP run
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-ihp.yml']
+permissions:
+  actions: read
+jobs:
+  inspect:
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Recover physical stage markers from cancelled job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/shiventaparia/EdgeWeave/actions/jobs/152323769382/logs > "$RUNNER_TEMP/job.txt"
+          python3 - "$RUNNER_TEMP/job.txt" <<'PY'
+          import sys, re, collections
+          tail = collections.deque(maxlen=32)
+          marks = collections.deque(maxlen=40)
+          hourly = {}
+          with open(sys.argv[1], errors="replace") as logfile:
+              for line in logfile:
+                  if not re.match(r"^2026-12-15T",line):
+                      continue
+                  line = re.sub(r"\x1b\[[0-9;]*m","",line.strip())[:200]
+                  if re.search(r"─{4,}|\[ERROR|\[INFO (?:GRT-0096|GPL-0019)|Chip area|worst slack|Design area|Total violations|DRT-0218",line):
+                      marks.append(line)
+                  if re.search(r"DRT-|GRT-|[Tt]iming|[Vv]iolation|[Rr]out|[Ii]teration|[Ss]lack|[Ss]tep|[Ll]ayout|[Kk][Ll]ayout|[Mm]agic|[Dd][Rr][Cc]|[Ll][Vv][Ss]",line):
+                      hourly[line[:15]] = line
+                  tail.append(line)
+          for entry in [*marks,*hourly.values(),*tail]:
+              print("stage |", entry.replace("::",": "))
+          PY
