@@ -3,8 +3,8 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: EdgeWeave GDS run number
-        required: true
+        description: EdgeWeave run ID (blank selects latest main build)
+        required: false
         type: string
   push:
     branches: [main]
@@ -20,8 +20,12 @@ jobs:
       - name: Read archived OpenROAD metrics
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN: ${{ inputs.run_id || '49581113800' }}
+          RUN: ${{ inputs.run_id }}
         run: |
+          if [[ -z "$RUN" ]]; then
+            RUN=$(gh api 'repos/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml/runs?branch=main&per_page=1' --jq '.workflow_runs[0].id')
+          fi
+          echo "Inspecting https://github.com/shiventaparia/EdgeWeave/actions/runs/$RUN"
           [[ "$RUN" =~ ^[0-9]+$ ]]
           if ! gh api "repos/shiventaparia/EdgeWeave/actions/runs/$RUN/artifacts" --jq '.artifacts[].name' | grep -Fxq GDS_logs; then
             job=$(gh api "repos/shiventaparia/EdgeWeave/actions/runs/$RUN/jobs" --jq '.jobs[] | select(.name=="gds") | .id')
@@ -45,9 +49,12 @@ jobs:
           import json, re
           from pathlib import Path
           import collections
+          for file in (Path('error.log'), Path('warning.log')):
+              if file.exists():
+                  print(file,ascii(file.read_text(errors="replace")[-1000:]).replace("::",": "))
           defs = sorted(Path(".").glob("*/*.def"))
           print("last DEFs", defs[-3:])
-          if defs:
+          if defs and 'COMPONENTS ' in defs[-1].read_text(errors='replace'):
               data = defs[-1].read_text(errors="replace").replace(chr(92),"")
               units = int(re.search(r"UNITS DISTANCE MICRONS (\d+)",data)[1])
               pos = {}
@@ -57,25 +64,11 @@ jobs:
                   pos[name]=(cell,x,y)
                   if "dlhq" in cell: groups[name.split(".bits")[0]].append((x,y))
               print("cells",len(pos),"latch groups",len(groups),list(groups)[:2])
-              print("DEF net excerpt",ascii(data.split("END COMPONENTS")[1].split("END SPECIALNETS")[-1][:450]))
-              print("latch positions w0",[(n,round(x),round(y)) for n,(c,x,y) in pos.items() if "words[0].bits" in n])
-              print("gate positions",[(n,round(x),round(y)) for n,(c,x,y) in pos.items() if "lgcp" in c][:5])
               def span(pts):
                   return [max(p[k] for p in pts)-min(p[k] for p in pts) for k in (0,1)]
               for k in (0,1):
                   spans = sorted(round(span(v)[k]) for v in groups.values())
                   if spans: print("word span xy",k,spans[::max(1,len(spans)//8)])
-              for bit in range(24):
-                  pts=[(x,y) for n,(c,x,y) in pos.items() if "bits["+str(bit)+"].bit_i" in n]
-                  if pts: print("bit XY, spread",bit,round(sum(p[0] for p in pts)/len(pts)),round(sum(p[1] for p in pts)/len(pts)),list(map(round,span(pts))))
-              for bits in [4,8,16,32]:
-                  for stride in (1,256//bits):
-                      spans=[]
-                      for w in range(256):
-                          if w//stride%bits: continue
-                          pts=[pos[f"core.words[{w+i*stride}].bits[{b}].bit_i"][1:] for i in range(bits) for b in range(24)]
-                          spans.append(span(pts))
-                      print("Word groups",bits,stride,tuple(round(sum(a)/len(a)) for a in zip(*spans)))
               totals = collections.defaultdict(lambda:[0,0,0])
               for net in data.split("\nNETS ")[-1].split("END NETS")[0].split("\n    - ")[1:]:
                   pins = re.findall(r"\( (\S+) (\S+) \)",net.split("+")[0])
