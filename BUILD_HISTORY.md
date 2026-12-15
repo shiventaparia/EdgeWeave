@@ -1,0 +1,58 @@
+# EdgeWeave ASIC build history
+
+[Live workflow](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml) | [Implementation](asic/STORE.md) | [Verification](VERIFICATION_PLAN.md) | [FPGA lab](fpga/LAB.md)
+
+## Current experiment
+
+[Run 49607708701](https://github.com/shiventaparia/EdgeWeave/actions/runs/49607708701) tests [78ec877](https://github.com/shiventaparia/EdgeWeave/commit/78ec877). The interface remains eight pins and a 256 x 24-bit program store. The ASIC uses 16 banks in an 8x4 Tiny Tapeout footprint at 12 MHz. The FPGA uses the original synchronous array.
+
+The previous placement cut global overflow by 98.9%. All remaining overflow was horizontal on Metal3. The new layout gives each of the 384 write feedback selectors a starting location one row from its register. It also reduces the Metal3 planning reserve from 10% to 2%. Both changes are being tested together. A smaller reserve exposes more tracks to the global router and leaves less room for detailed routing. Neither the physical spacing rules nor the zero-overflow requirement changed.
+
+| Required result | Evidence at launch |
+| --- | --- |
+| GDS and physical checks | Awaiting layout result |
+| Final setup and hold | Awaiting extracted timing at 83.33 ns |
+| Tiny Tapeout precheck | Depends on GDS |
+| Official gate-level smoke test | Depends on GDS |
+
+A green inspection job means the diagnostic script ran. Only the layout workflow and its same-revision artifacts establish physical results.
+
+## Previous builds and why they stopped
+
+| Build and revision | Last stage | Metal3 demand / resources | Total overflow | Outcome |
+| --- | --- | ---: | ---: | --- |
+| [Synchronous store](https://github.com/shiventaparia/EdgeWeave/actions/runs/49399787010) `75a7e47` | Detailed routing | 326,007 / 261,030 | 89,322 | Disconnected guides |
+| [Shared staging](https://github.com/shiventaparia/EdgeWeave/actions/runs/49480876299) `5f4fcbf` | Post-clock-tree repair | n/a | n/a | Six-hour timeout |
+| [Zero setup repair margin](https://github.com/shiventaparia/EdgeWeave/actions/runs/49547709917) `636c417` | Global routing | 287,897 / 261,030 | 103,145 | Congestion |
+| [Banked writes](https://github.com/shiventaparia/EdgeWeave/actions/runs/49581113800) `fae9cd5` | Global routing | 417,155 / 350,303 | 138,984 | Congestion |
+| [Placed read trees](https://github.com/shiventaparia/EdgeWeave/actions/runs/49592967672) `29379e5` | Global routing | 240,280 / 350,303 | 1,577 | Local Metal3 congestion |
+
+Overflow counts excess demand on individual routing edges across layers. A layer can have spare capacity overall and still be full in a particular corridor. The first build allowed global overflow, so reaching detailed routing did not mean its global routing passed. None of these five runs produced final signoff timing, a precheck pass or a gate-level result.
+
+### 1. Why change the store?
+
+OpenROAD reported `DRT-0218` for `_08465_` and `_13837_`. The original mapping included 6,311 flip-flops, 6,183 two-input selectors and 6,294 added hold buffers. Metal3 usage reached 124.89%. These counts show pressure on routing resources but cannot identify the exact RTL behind the two nets. Replacing the array with 256 gated rows of 24 latches reduced initial utilization from 56.164% to 27.513%. The target changed from the template's 20 ns to the advertised 83.33 ns.
+
+### 2. Why did a smaller store time out?
+
+[Timeout diagnostics](https://github.com/shiventaparia/EdgeWeave/actions/runs/49547464332) placed the last work in timing repair after clock tree synthesis. The 6,144 latch inputs had zero setup slack and the resizer sought another 0.05 ns. This was a likely runtime bottleneck. Removing the extra setup margin let the following run reach global routing. Positive hold margins and final timing checks stayed enabled.
+
+### 3. Why split the write bus?
+
+[Step 39](https://github.com/shiventaparia/EdgeWeave/actions/runs/49580306263) reported `GRT-0116`. Metal3 accounted for 92,364 of 103,145 overflow units. Splitting the write payload into 16 banks reduced each staged bit's latch fanout from 256 to 16. The next experiment also changed layer reserves and restricted extra clock spacing to root nets.
+
+### 4. Why specify placement?
+
+[Banking increased overflow](https://github.com/shiventaparia/EdgeWeave/actions/runs/49591490975). [Post-clock-tree measurements](https://github.com/shiventaparia/EdgeWeave/actions/runs/49591880631) showed that a typical word still spanned 1,147 micrometres across a 1,724 micrometre die. Explicit four-input selectors and 8,704 starting locations grouped the read trees with the latches.
+
+### 5. Why work on the feedback paths next?
+
+[Placement diagnostics](https://github.com/shiventaparia/EdgeWeave/actions/runs/49594611713/job/152765386089) measured a median word span of 368 micrometres. The latch data input nets still had about 425 mm of combined horizontal bounding-box span, compared with 3.6 mm for latch output nets. These are estimates from cell origins. The feedback path is one contributor worth testing. The logs do not attribute all remaining overflow to it.
+
+| Revision | Intermediate setup slack (ns) | Intermediate hold slack (ns) |
+| --- | ---: | ---: |
+| `636c417` | 0 | +0.283445 |
+| `fae9cd5` | 0 | +0.283325 |
+| `29379e5` | 0 | +0.289703 |
+
+These are intermediate static timing reports before global routing. For each new run, record the commit, last completed step, overflow by layer, final extracted setup and hold if available, and separate precheck and gate-level outcomes. Archived logs may expire.

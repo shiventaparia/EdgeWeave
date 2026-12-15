@@ -1,4 +1,6 @@
 # EdgeWeave checkpoint 04
+
+> Historical reference. For the current public 8x4 build at 12 MHz, see the [build history](BUILD_HISTORY.md) and [IHP store](asic/STORE.md). Earlier timing targets, runner plans and outstanding tasks describe that checkpoint.
 No RTL changes were necessary for the new programmed SPI/I²C demos. No public work was posted.
 
 ## Evidence
@@ -19,4 +21,4 @@ LIBERTY=/absolute/path/to/sg13cmos5l_stdcell_typ_1p20V_25C.lib sh asic/synth_map
 ```
 The exact downloaded Liberty file's SHA-256 was 34163f3e7de9f854afac57332ba06f1739b78e7ac35660a8a5ddd39c570124ad. Use a compatible Berkeley ABC (tested Debian git70cb339; the older 2019 binary does not accept Yosys's script). To run the functional mapped check, follow fpga/README.md but replace the rtl/*.v arguments with /tmp/edgeweave-map/functional.v and /tmp/edgeweave-map/mapped.v.
 
-For the official flow, clone the TinyTapeout IHP template, check out the template commit above, then from the EdgeWeave root use `python3 asic/prepare_template.py /absolute/path/to/template`. Review the overlay and run the official ttihp27a workflow on an authorized private runner or use a compatible locally installed/containerized LibreLane. The overlay installs a gate-compatible cocotb reset/reload smoke; it has not yet run under the official runner. Run GDS, precheck and official gate-level tests as separate checkpoints. See the [official local hardening guide](https://tinytapeout.com/guides/local-hardening/) and [template flow](https://github.com/TinyTapeout/ttihp-verilog-template/blob/main/.github/workflows/gds.yaml).
+The [current official workflow](.github/workflows/edgeweave-ihp.yml) prepares the pinned Tiny Tapeout template with [prepare_template.py](asic/prepare_template.py). Its gate-level smoke test covers reset and reload. The [build record](BUILD_HISTORY.md) tracks results separately from the bus simulations above.

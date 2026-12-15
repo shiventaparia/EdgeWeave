@@ -1,5 +1,7 @@
 # EdgeWeave v1 · host interface and instruction set
 
+> Historical reference. For the current public 8x4 build at 12 MHz, see the [build history](BUILD_HISTORY.md) and [IHP store](asic/STORE.md). Earlier timing targets, runner plans and outstanding tasks describe that checkpoint.
+
 ## Data path
 
 ```mermaid

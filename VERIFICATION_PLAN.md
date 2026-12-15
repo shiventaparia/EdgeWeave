@@ -1,5 +1,7 @@
 # How to tell whether two pin programs are equivalent
 
+[IHP store comparison](asic/STORE.md#reproduce-the-functional-comparison) | [Physical verification results](BUILD_HISTORY.md)
+
 ## An experiment with a negative control
 
 The I²C register read at [checkpoint 05](https://github.com/shiventaparia/EdgeWeave/blob/8cbfd78b4940c83d7d6e4bd6a55b71e523010548/examples/i2c_reg_read.ew) used 242 of 256 words. Its read phase repeated six instructions eight times. Replacing those 48 words with `COUNT`, one six-word body and `LOOP` frees 40 words. Each word costs one APPEND command and six data nibbles. That saves 280 handshakes and leaves 54 words available in this image.

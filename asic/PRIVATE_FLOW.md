@@ -1,5 +1,7 @@
 # Private 8×4 physical-flow handoff
 
+> Historical reference. For the current public 8x4 build at 12 MHz, see the [build history](../BUILD_HISTORY.md) and [IHP store](../asic/STORE.md). Earlier timing targets, runner plans and outstanding tasks describe that checkpoint.
+
 The public source tree contains the RTL and local simulation suite. This historical handoff describes a separate private template checkout for physical design.
 
 1. Clone official ttihp-verilog-template at 3b87b05b738e62103995470f655c4d218d6407fb and apply `python3 asic/prepare_template.py /path/to/clone --private-ci` locally from this package. This disables automatic runs and the Pages viewer; verify the repo is private and has no outside collaborators before uploading. The official flow will use standard Ubuntu 26.04, ttihp27a, IHP SG13CMOS5L and LibreLane 3.1.0rc1. Track exact action/support-tool revisions resolved by the run.

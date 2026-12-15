@@ -1,5 +1,7 @@
 # Optional VIO and ILA debug design
 
+For the standalone demonstration use [the PYNQ-Z2 lab guide](LAB.md). The [ASIC layout experiments](../BUILD_HISTORY.md) use a different program store. This page covers the debug wrapper.
+
 For the tested standalone build and button sequence, start with [LAB.md](LAB.md). The instructions below concern a separate unbuilt debug design.
 
 Requires a PYNQ-Z2, its power connection and USB-JTAG, plus Vivado with the Zynq-7000 parts and hardware drivers. No Linux image, microSD, external probes, sensors or PMOD wiring. Only the reference clock pin is constrained. Confirm board availability, board identity and Vivado version before using. This tests internal nodes, not pad timing or electrical behavior.

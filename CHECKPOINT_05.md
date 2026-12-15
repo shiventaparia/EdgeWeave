@@ -1,5 +1,7 @@
 # EdgeWeave checkpoint 05 | December 13, 2026
 
+> Historical reference. For the current public 8x4 build at 12 MHz, see the [build history](BUILD_HISTORY.md) and [IHP store](asic/STORE.md). Earlier timing targets, runner plans and outstanding tasks describe that checkpoint.
+
 > Historical results for [`8cbfd78`](https://github.com/shiventaparia/EdgeWeave/tree/8cbfd78b4940c83d7d6e4bd6a55b71e523010548). The [current regression](VERIFICATION_PLAN.md) adds UART RX, all four SPI modes, PS/2 RX and a smaller I²C program.
 
 ## Verified

@@ -1,5 +1,7 @@
 # EdgeWeave
 
+[![IHP layout and checks](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml/badge.svg?branch=main)](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml) | [Current build](https://github.com/shiventaparia/EdgeWeave/actions/runs/49607708701) | [Previous builds and failure analysis](BUILD_HISTORY.md)
+
 EdgeWeave is a programmable pin engine for the [Jane Street Protocol Emulator ASIC Competition](https://blog.janestreet.com/protocol-emulator-asic-competition/). A host loads 24-bit instructions into a 256-word store. The same eight pins can transmit a UART frame, follow a keyboard clock or wait for an I²C target to release a line.
 
 **Can a timing bug hide behind the right byte?** In the I²C demo, the correct program and a deliberately faulty copy both read `0x4C` and report success. The faulty copy releases the clock a cycle late. A trace comparison catches the difference.
@@ -37,7 +39,7 @@ The two correct images match on **22,218 cycles** across seven scenarios. The sh
 | [I²C register read](examples/i2c_reg_read.ew) | 202 | Register `19` at address `52` (hex), repeated START, replies `B3` and `4C`, target NACKs, stretching and stuck SCL. |
 | [PS/2 receive](examples/ps2_rx.ew) | 27 | All 256 payloads on a device-supplied clock. Rejects all 11 single-bit flips in one test frame and times out on incomplete frames. |
 
-[One simulation](sim/tb_reload.v) runs UART TX, UART RX and PS/2 RX consecutively on one instance without a reset. PS/2 needs odd parity. The program uses the instruction address as one bit of state, so it can check parity while keeping all eight payload bits. The RTL is byte-for-byte the [original core](https://github.com/shiventaparia/EdgeWeave/blob/8cbfd78b4940c83d7d6e4bd6a55b71e523010548/rtl/edgeweave.v).
+[One simulation](sim/tb_reload.v) runs UART TX, UART RX and PS/2 RX consecutively on one instance without a reset. PS/2 needs odd parity. The program uses the instruction address as one bit of state, so it can check parity while keeping all eight payload bits. The [original core](https://github.com/shiventaparia/EdgeWeave/tree/8cbfd78b4940c83d7d6e4bd6a55b71e523010548) used a synchronous program array. The FPGA retains that implementation. The ASIC has a separate gated-latch store with the same host protocol.
 
 ## Try a different transaction
 
@@ -86,7 +88,15 @@ This compares the generic synthesized wrapper and RTL through their pins for 22,
 
 [ASIC store and routing checks](asic/STORE.md) describes the 8x4 IHP build, cell-model regression and the distinction between local area estimates and routed results.
 
-This is an RTL prototype. The [earlier CMOS5L mapping](CHECKPOINT_05.md) reported 24,965 cells and 0.503 mm² of summed cell area. The official 8×4 GDS run, timing closure, precheck and gate-level results remain outstanding. The [standalone PYNQ-Z2 build](fpga/LAB.md) passed Vivado routing, timing and board-model simulation. The separate [debug wrapper](fpga/README.md) has simulation coverage with stubbed debug IP. Board measurements remain outstanding.
+**ASIC** &mdash; [Revision 78ec877](https://github.com/shiventaparia/EdgeWeave/actions/runs/49607708701) tests 16 banks at 12 MHz. It places 384 write selectors beside their registers. Local synthesis matched all 9,088 placements. In simulation the IHP cell models matched the reference through three full program loads and a reset during a write. The prepared wrapper matched 22,218 I2C cycles. See the [build record](BUILD_HISTORY.md) for layout, final timing, precheck and gate-level status.
+
+**FPGA** &mdash; The [standalone PYNQ-Z2 build](fpga/LAB.md) passed Vivado routing, timing and board-model simulation. The separate [debug wrapper](fpga/README.md) uses stubbed debug IP in simulation. Physical board measurements remain outstanding.
+
+## Previous builds and why they failed
+
+The original array reached detailed routing with disconnected guides. A smaller latch array timed out during timing repair. Once timing repair finished, splitting the write path across 16 banks increased routing overflow from 103,145 to 138,984 units. Grouping the read trees with the memory rows reduced that to **1,577**. The remaining congestion was entirely on Metal3.
+
+[Compare all five attempts, the router reports and the changes each one motivated](BUILD_HISTORY.md#previous-builds-and-why-they-stopped).
 
 ## License and AI use
 
