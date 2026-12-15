@@ -59,7 +59,13 @@ jobs:
                       tail.append(line.strip()[:200])
                   if re.search(r"─{4,} [A-Za-z]|GRT-0096|Metal[234] +[0-9]|DRT-|\[ERROR|[Vv]iolating endpoints|[Vv]iolations =|RSZ-0032|[Ss]lack [(:]",line):
                       recent.append(line.strip())
-          print("Last archived log timestamp UTC",stamp)
+          import os
+          print("Archived bytes",os.path.getsize(sys.argv[1]),"last UTC",stamp)
+          with open(sys.argv[1], "rb") as raw:
+              raw.seek(max(0,os.path.getsize(sys.argv[1])-1400))
+              for line in raw.read().splitlines()[-4:]:
+                  if b"CTS-" in line or b"GRT-" in line or b"DRT-" in line:
+                      print("tail",ascii(line[:170]).replace("::",": "))
           for entry in tail:
               print("physical",ascii(entry).replace("::",": "))
           for entry in recent:
@@ -73,6 +79,12 @@ jobs:
           import json, re
           from pathlib import Path
           import collections
+          for d in sorted(Path(".").glob("*-openroad-cts")):
+              for report in d.glob("*.log"):
+                  t = report.read_text(errors="replace")
+                  print("CTS trees",t.count("CTS-0027"),"flat regions",t.count("Height: 0.0000"),"last events")
+                  for event in [line for line in t.splitlines() if "CTS-" in line][-5:]:
+                      print(ascii(event[:180]))
           for file in (Path('error.log'), Path('warning.log')):
               if file.exists():
                   print(file,ascii(file.read_text(errors="replace")[-1000:]).replace("::",": "))
