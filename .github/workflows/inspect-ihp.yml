@@ -57,11 +57,17 @@ jobs:
                   pos[name]=(cell,x,y)
                   if "dlhq" in cell: groups[name.split(".bits")[0]].append((x,y))
               print("cells",len(pos),"latch groups",len(groups),list(groups)[:2])
+              print("DEF net excerpt",ascii(data.split("END COMPONENTS")[1].split("END SPECIALNETS")[-1][:450]))
+              print("latch positions w0",[(n,round(x),round(y)) for n,(c,x,y) in pos.items() if "words[0].bits" in n])
+              print("gate positions",[(n,round(x),round(y)) for n,(c,x,y) in pos.items() if "lgcp" in c][:5])
               def span(pts):
                   return [max(p[k] for p in pts)-min(p[k] for p in pts) for k in (0,1)]
               for k in (0,1):
                   spans = sorted(round(span(v)[k]) for v in groups.values())
                   if spans: print("word span xy",k,spans[::max(1,len(spans)//8)])
+              for bit in range(24):
+                  pts=[(x,y) for n,(c,x,y) in pos.items() if "bits["+str(bit)+"].bit_i" in n]
+                  if pts: print("bit XY, spread",bit,round(sum(p[0] for p in pts)/len(pts)),round(sum(p[1] for p in pts)/len(pts)),list(map(round,span(pts))))
               totals = collections.defaultdict(lambda:[0,0,0])
               for net in data.split("\nNETS ")[-1].split("END NETS")[0].split("\n- ")[1:]:
                   pins = re.findall(r"\( (\S+) (\S+) \)",net.split("+")[0])
