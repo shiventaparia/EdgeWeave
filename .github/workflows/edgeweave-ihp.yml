@@ -33,10 +33,31 @@ jobs:
           cp tt-template/docs/info.md docs/
           cp tt-template/test/{Makefile,tb.v,test.py,requirements.txt} test/
           sha256sum src/*.v
+          python3 - <<'PY'
+          import json, pathlib
+          cfg = json.loads(pathlib.Path("src/config.json").read_text())
+          assert cfg["CLOCK_PERIOD"] == 83.33 and not cfg["GRT_ALLOW_CONGESTION"]
+          for stage in ("PL", "GRT"):
+              assert cfg[stage+"_RESIZER_SETUP_SLACK_MARGIN"] == 0
+              assert cfg[stage+"_RESIZER_HOLD_SLACK_MARGIN"] > 0
+          assert "define EDGEWEAVE_IHP" in pathlib.Path("src/edgeweave.v").read_text()
+          print("12 MHz, IHP store, zero setup repair margin, positive hold margins")
+          PY
       - uses: TinyTapeout/tt-gds-action@715292c32fb10dbb8efe8e4378e66828e6977c05
+        timeout-minutes: 345
         with:
           pdk: ihp-sg13cmos5l
           tools-ref: a329b99ef7e38e8c7953c06e2a02fb94bf67dbdd
+      - name: Record final physical step and timing diagnostics
+        if: always()
+        run: |
+          if test -d runs/wokwi; then
+            ls -1v runs/wokwi | tail -20
+            find runs/wokwi -name '*.log' -type f -printf '%T@ %p\n' | sort -rn | head -3 | cut -d' ' -f2- | while read -r log; do
+              echo "$log"
+              tail -12 "$log"
+            done
+          fi
   precheck:
     needs: gds
     if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
