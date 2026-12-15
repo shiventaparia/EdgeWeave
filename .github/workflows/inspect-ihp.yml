@@ -1,6 +1,11 @@
-name: Inspect IHP build progress
+name: Inspect IHP routing reports
 on:
   workflow_dispatch:
+    inputs:
+      run_id:
+        description: EdgeWeave GDS run number
+        required: true
+        type: string
   push:
     branches: [main]
     paths: ['.github/workflows/inspect-ihp.yml']
@@ -12,26 +17,30 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
-      - name: Recover stage markers from the margin-adjusted build
+      - name: Read archived OpenROAD metrics
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run_id || '49547709917' }}
         run: |
-          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/shiventaparia/EdgeWeave/actions/jobs/152553288245/logs -o "$RUNNER_TEMP/job.txt"
-          python3 - "$RUNNER_TEMP/job.txt" <<'PY'
-          import sys, re, collections
-          tail = collections.deque(maxlen=65)
-          marks = collections.deque(maxlen=40)
-          hourly = {}
-          with open(sys.argv[1], errors="replace") as logfile:
-              for line in logfile:
-                  if not re.match(r"^2026-12-15T",line):
-                      continue
-                  line = re.sub(r"\x1b\[[0-9;]*m","",line.strip())[:200]
-                  if re.search(r"─{4,}|\[ERROR|\[INFO (?:GRT-0096|GPL-0019)|Chip area|worst slack|Design area|Total violations|DRT-0218",line):
-                      marks.append(line)
-                  if re.search(r"DRT-|GRT-|[Tt]iming|[Vv]iolation|[Rr]out|[Ii]teration|[Ss]lack|[Ss]tep|[Ll]ayout|[Kk][Ll]ayout|[Mm]agic|[Dd][Rr][Cc]|[Ll][Vv][Ss]",line):
-                      hourly[line[:15]] = line
-                  if not re.search(r"git config|credential|git submodule",line): tail.append(line)
-          for entry in [*marks,*hourly.values(),*tail]:
-              print("stage |", ascii(re.sub(r'─+', '-',entry)).replace("::",": "))
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          gh run download "$RUN" -R shiventaparia/EdgeWeave -n GDS_logs -D "$RUNNER_TEMP/metrics"
+          cd "$RUNNER_TEMP/metrics/runs/wokwi"
+          python3 - <<'PY'
+          import json, re
+          from pathlib import Path
+          for d in sorted(Path(".").glob("[0-9]*-*")):
+              if not re.search("globalrouting|resizertimingpostcts|stamidpnr-2|stapostpnr|detailedrouting",d.name):
+                  continue
+              print(d.name)
+              for f in d.glob("*.log"):
+                  lines=f.read_text(errors="replace").splitlines()
+                  for line in [x for x in lines if re.search(r"Metal\d +\w+|Metal\d +\d+|^Total +\d+|hold buffers|Global adjustment|Inserted .*buffers|wirelength:|\[ERROR|Utilization:|violating endpoints|Final congestion|Max H|clock nets",x)][-25:]:
+                      print("metric",line[:190])
+              for f in d.glob("state_out.json"):
+                  metrics=json.loads(f.read_text()).get("metrics",{})
+                  for k,v in metrics.items():
+                      if re.match(r"timing__(setup|hold)__(ws|wns|tns|vio__count)$|design__instance__area$|design__instance__utilization$",k):
+                          print(k,v)
+              for f in d.rglob("summary.rpt"):
+                  print(f, f.read_text(errors="replace")[:1500])
           PY
