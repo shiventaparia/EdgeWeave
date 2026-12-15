@@ -84,6 +84,8 @@ This compares the generic synthesized wrapper and RTL through their pins for 22,
 
 ## Physical implementation
 
+[ASIC store and routing checks](asic/STORE.md) describes the 8x4 IHP build, cell-model regression and the distinction between local area estimates and routed results.
+
 This is an RTL prototype. The [earlier CMOS5L mapping](CHECKPOINT_05.md) reported 24,965 cells and 0.503 mm² of summed cell area. The official 8×4 GDS run, timing closure, precheck and gate-level results remain outstanding. The [standalone PYNQ-Z2 build](fpga/LAB.md) passed Vivado routing, timing and board-model simulation. The separate [debug wrapper](fpga/README.md) has simulation coverage with stubbed debug IP. Board measurements remain outstanding.
 
 ## License and AI use

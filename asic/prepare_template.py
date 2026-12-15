@@ -27,6 +27,18 @@ for key, names in {'ui':['host_nibble0','host_nibble1','host_nibble2','host_nibb
         s=s.replace(f'{key}[{i}]: ""',f'{key}[{i}]: "{value}"',1)
 f.write_text(s)
 for p in (root/"rtl").glob("*.v"): copy(p,target/"src"/p.name)
+core = target / "src/edgeweave.v"
+core.write_text(chr(96) + "define EDGEWEAVE_IHP\n" + core.read_text())
+# Spread the smaller latch array. Close timing at the advertised 12 MHz.
+config = target / "src/config.json"
+settings = config.read_text()
+for old, new in [('"PL_TARGET_DENSITY_PCT": 60', '"PL_TARGET_DENSITY_PCT": 42'),
+                 ('"CLOCK_PERIOD": 20', '"CLOCK_PERIOD": 83.33'),
+                 ('"GRT_ALLOW_CONGESTION": 1', '"GRT_ALLOW_CONGESTION": 0')]:
+    if settings.count(old) != 1:
+        raise SystemExit("unexpected template configuration: " + old)
+    settings = settings.replace(old, new)
+config.write_text(settings)
 for p in [target/"test"/"tb.v",target/"test"/"Makefile"]:
     t=p.read_text().replace("tt_um_example user_project","tt_um_edgeweave user_project")
     p.write_text(t.replace("PROJECT_SOURCES = project.v","PROJECT_SOURCES = edgeweave.v tt_um_edgeweave.v"))

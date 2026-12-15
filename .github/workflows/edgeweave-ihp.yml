@@ -29,7 +29,7 @@ jobs:
           python3 asic/prepare_template.py tt-template
           mkdir src docs test
           cp tt-template/info.yaml .
-          cp tt-template/src/config.json rtl/*.v src/
+          cp tt-template/src/{config.json,edgeweave.v,tt_um_edgeweave.v} src/
           cp tt-template/docs/info.md docs/
           cp tt-template/test/{Makefile,tb.v,test.py,requirements.txt} test/
           sha256sum src/*.v
@@ -66,7 +66,7 @@ jobs:
           python3 asic/prepare_template.py tt-template
           mkdir src docs test
           cp tt-template/info.yaml .
-          cp tt-template/src/config.json rtl/*.v src/
+          cp tt-template/src/{config.json,edgeweave.v,tt_um_edgeweave.v} src/
           cp tt-template/docs/info.md docs/
           cp tt-template/test/{Makefile,tb.v,test.py,requirements.txt} test/
           sha256sum src/*.v

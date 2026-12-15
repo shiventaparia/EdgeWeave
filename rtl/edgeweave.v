@@ -10,7 +10,12 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
   (* ASYNC_REG = "TRUE" *) reg [7:0] in_m, in_s;
   reg [1:0] parser;
   reg [2:0] parts;
-  reg [23:0] shift, mem [0:(1<<ADDR_BITS)-1];
+  reg [23:0] shift;
+`ifdef EDGEWEAVE_IHP
+  wire [23:0] mem [0:(1<<ADDR_BITS)-1];
+`else
+  reg [23:0] mem [0:(1<<ADDR_BITS)-1];
+`endif
   reg [8:0] length, pc;
   reg loading, committed, waiting;
   reg [7:0] od, loop_count;
@@ -21,6 +26,34 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
   wire stop_now = request && parser == IDLE && h_data == 4'h5;
   wire [7:0] drive_oe = op[15:8];
   wire [7:0] drive_data = op[7:0];
+
+`ifdef EDGEWEAVE_IHP
+  // Stage an accepted APPEND. The next high phase writes one row.
+  // COMMIT and RUN are distinct later requests, so fetch cannot race it.
+  reg pending;
+  reg [ADDR_BITS-1:0] row;
+  reg [23:0] payload;
+  wire append = rst_n && request && !busy && parser == LOAD_WORD && parts == 5;
+  always @(posedge clk) begin
+    pending <= append;
+    if (append) begin
+      row <= length[ADDR_BITS-1:0];
+      payload <= {shift[19:0],h_data};
+    end
+  end
+
+  genvar w, b;
+  generate
+    for (w=0; w<(1<<ADDR_BITS); w=w+1) begin : words
+      wire write_phase;
+      sg13cmos5l_lgcp_1 gate_i(.CLK(clk), .GATE(pending && row == w[ADDR_BITS-1:0]),
+                               .GCLK(write_phase));
+      for (b=0; b<24; b=b+1) begin : bits
+        sg13cmos5l_dlhq_1 bit_i(.GATE(write_phase), .D(payload[b]), .Q(mem[w][b]));
+      end
+    end
+  endgenerate
+`endif
 
   task halt;
     input [3:0] reason;
@@ -48,7 +81,9 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
             LOAD_WORD: begin
               shift <= {shift[19:0], h_data};
               if (parts==5) begin
+`ifndef EDGEWEAVE_IHP
                 mem[length[ADDR_BITS-1:0]] <= {shift[19:0],h_data};
+`endif
                 length <= length + 1'b1; parser <= IDLE;
               end
               parts <= parts + 1'b1;

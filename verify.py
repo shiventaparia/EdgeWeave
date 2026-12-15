@@ -38,7 +38,7 @@ def simulate(directory, name, *options, args=(), quiet=False, netlist=None):
         files.append(ROOT / "fpga/pynq_demo.v")
     subprocess.run([*iv, "-g2012", "-s", name, *options, "-o", "test.vvp", *files],
                    cwd=directory, check=True)
-    run = subprocess.run([*vv, "test.vvp", *args], cwd=directory, timeout=120,
+    run = subprocess.run([*vv, "test.vvp", *args], cwd=directory, timeout=480 if netlist else 120,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if run.returncode or "ERROR:" in run.stdout or "WARNING:" in run.stdout:
         raise RuntimeError(f"{name} failed:\n{run.stdout}")
@@ -115,7 +115,10 @@ def main():
     parser.add_argument("--sweep", action="store_true", help="assemble every I2C address/index pair")
     parser.add_argument("--netlist", type=Path, help="compare an additional self-contained wrapper netlist with RTL")
     parser.add_argument("--report", type=Path, help="write an offline HTML trace viewer to a new file")
+    parser.add_argument("--ihp-cells", type=Path, help="directory containing IHP CMOS5L UDP and cell Verilog")
     args = parser.parse_args()
+    if args.ihp_cells and args.netlist:
+        parser.error("choose --ihp-cells or --netlist")
     if not args.demo:
         subprocess.run([sys.executable, "-B", "-m", "unittest"], cwd=ROOT, check=True)
     if args.sweep:
@@ -133,6 +136,20 @@ def main():
             size = write_hex(directory / "sim" / (source.stem + ".hex"),
                              source.read_text(encoding="utf-8"))
             print(f"{source.name}: {size} words", flush=True)
+        for mode in (1, 2, 3):
+            write_hex(directory / f"sim/spi_{mode}.hex", spi(0xd6, mode))
+        if args.ihp_cells:
+            models = [args.ihp_cells / f"sg13cmos5l_{kind}.v" for kind in ("udp", "stdcell")]
+            source = CORE.read_text()
+            args.netlist = directory / "ihp.v"
+            args.netlist.write_text(
+                "`define FUNCTIONAL\n`define SIM\n" +
+                "\n".join(p.read_text(encoding="utf-8") for p in models) +
+                "\n" + source.replace("module edgeweave #", "module edgeweave_ref #") +
+                "\n`define EDGEWEAVE_IHP\n" + source + "\n" + WRAPPER.read_text(),
+                encoding="utf-8")
+            for bench in ("tb_store", "tb_capacity", "tb", "tb_buses", "tb_reload"):
+                simulate(directory, bench, netlist=args.netlist)
         if args.netlist:
             simulate(directory, "tb_i2c_transfer", "-DTT_TOP", args=["+trace=rtl.txt"], quiet=True)
             simulate(directory, "tb_i2c_transfer", "-DTT_TOP", args=["+trace=gates.txt"],
@@ -147,8 +164,6 @@ def main():
         if args.demo:
             compare_i2c(directory, args.report)
             return
-        for mode in (1, 2, 3):
-            write_hex(directory / f"sim/spi_{mode}.hex", spi(0xd6, mode))
         for name in ("tb_selftest", "tb", "tb_capacity", "tb_buses", "tb_i2c_transfer", "tb_reload"):
             simulate(directory, name)
         compare_i2c(directory, args.report)
