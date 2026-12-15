@@ -21,7 +21,12 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
   reg [7:0] od, loop_count;
   reg [15:0] delay_left, wait_left;
   reg [23:0] budget;
+`ifdef EDGEWEAVE_IHP
+  wire [23:0] bank_read [0:(1<<(ADDR_BITS-4))-1];
+  wire [23:0] op = bank_read[pc[ADDR_BITS-1:0] >> 4];
+`else
   wire [23:0] op = mem[pc[ADDR_BITS-1:0]];
+`endif
   wire request = req_s != h_ack;
   wire stop_now = request && parser == IDLE && h_data == 4'h5;
   wire [7:0] drive_oe = op[15:8];
@@ -32,9 +37,9 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
   // COMMIT and RUN are distinct later requests, so fetch cannot race it.
   reg pending;
   reg [ADDR_BITS-1:0] row;
-  // A private data register per 16-word bank keeps the latch data wires
-  // local. Smaller test configurations use one bank if necessary.
-  localparam BANK_BITS = ADDR_BITS < 4 ? ADDR_BITS : 4;
+  // The physical array uses complete 16-word banks (ADDR_BITS >= 4).
+  localparam BANK_BITS = 4;
+  wire [23:0] incoming = {shift[19:0],h_data};
   localparam BANKS = 1 << (ADDR_BITS - BANK_BITS);
   wire [23:0] payload [0:BANKS-1];
   wire append = rst_n && request && !busy && parser == LOAD_WORD && parts == 5;
@@ -45,15 +50,25 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
     end
   end
 
-  genvar bank, w, b;
+  genvar bank, w, b, lane, group;
   generate
     for (bank=0; bank<BANKS; bank=bank+1) begin : banks
-      reg [23:0] staged;
-      always @(posedge clk) begin
-        if (append && (length >> BANK_BITS) == bank)
-          staged <= {shift[19:0],h_data};
+      wire accept = append && (length >> BANK_BITS) == bank;
+      for (lane=0; lane<24; lane=lane+1) begin : lanes
+        wire [3:0] tap;
+        wire next_bit = accept ? incoming[lane] : payload[bank][lane];
+        sg13cmos5l_dfrbpq_1 data_i(.CLK(clk), .D(next_bit), .RESET_B(1'b1),
+                                    .Q(payload[bank][lane]));
+        // Keep each read tree with its four local groups of four rows.
+        for (group=0; group<4; group=group+1) begin : groups
+          localparam BASE = bank*16 + group*4;
+          sg13cmos5l_mux4_1 pick_i(.A0(mem[BASE][lane]), .A1(mem[BASE+1][lane]),
+                                   .A2(mem[BASE+2][lane]), .A3(mem[BASE+3][lane]),
+                                   .S0(pc[0]), .S1(pc[1]), .X(tap[group]));
+        end
+        sg13cmos5l_mux4_1 read_i(.A0(tap[0]), .A1(tap[1]), .A2(tap[2]), .A3(tap[3]),
+                                 .S0(pc[2]), .S1(pc[3]), .X(bank_read[bank][lane]));
       end
-      assign payload[bank] = staged;
     end
     for (w=0; w<(1<<ADDR_BITS); w=w+1) begin : words
       wire write_phase;

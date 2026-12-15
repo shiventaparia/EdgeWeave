@@ -14,6 +14,12 @@ Each of 16 banks now stages its own 24-bit word. Each staged bit feeds 16 latche
 
 The global router reserves 20% on Metal2 and Metal4 and 10% on Metal3. Metal1 stays outside the signal routing range. Clock tree extra spacing is restricted to root nets. These are planning settings. The build still requires no global overflow and leaves detailed routing, foundry spacing rules, timing checks and precheck enabled.
 
+## Placing the read trees with the storage
+
+[Banking alone](https://github.com/shiventaparia/EdgeWeave/actions/runs/49581113800) increased Metal3 demand to 417,155 against 350,303 available. [Post-CTS placement](https://github.com/shiventaparia/EdgeWeave/actions/runs/49591880631) showed a median horizontal span of 1,147 micrometres per 24-bit word. The bits in one word shared a clock gate but extended across most of the die.
+
+The IHP implementation now uses explicit four-input selectors. Within each bank, four groups of four words feed a final selector per bit. The bottom four PC bits select the word and the upper bits select the bank. The [placement generator](placement.py) gives LibreLane 8,704 starting positions in a four-by-four grid. Each word starts with a 368 micrometre span between its outer latch origins. These are initial positions, not measurements after legalization or routing. The standard detailed placer, clock tree, global router and detailed router still run.
+
 ## Reproduce the functional comparison
 
 Use Icarus 13 and the [IHP model directory](https://github.com/IHP-GmbH/IHP-Open-PDK/tree/e73adb4045731ddec21634146d536380057f6a26/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog) containing sg13cmos5l_udp.v and sg13cmos5l_stdcell.v. From the repository root run
@@ -34,6 +40,7 @@ Local Yosys 0.23, flattened synthesis without ABC followed by dfflibmap and ABC 
 | --- | ---: | ---: |
 | Synchronous array | 24,494 | 503,912 |
 | Shared staging, 256 gates and 6,144 latches | 12,504 | 266,722 |
-| 16 staging banks, same gates and latches | 13,498 | 291,595 |
+| 16 staging banks, inferred selectors | 13,498 | 291,595 |
+| 16 banks with explicit read trees | 11,217 | 319,509 |
 
-The banked store uses 9.3% more mapped area than shared staging and 42.1% less than the synchronous implementation. It excludes physical buffers, power distribution and wiring. The 8x4 tile allocation is unchanged. Only the official workflow reports physical routing, setup and hold, precheck and post-layout gate test results.
+The explicitly placed design uses 9.6% more mapped area than the inferred banked implementation and 36.6% less than the synchronous implementation. It excludes physical buffers, power distribution and wiring. The 8x4 tile allocation is unchanged. Only the official workflow reports physical routing, setup and hold, precheck and post-layout gate test results.

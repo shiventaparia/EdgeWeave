@@ -39,6 +39,7 @@ jobs:
           assert cfg["CLOCK_PERIOD"] == 83.33 and not cfg["GRT_ALLOW_CONGESTION"]
           assert cfg["GRT_LAYER_ADJUSTMENTS"] == [0.30, 0.20, 0.10, 0.20]
           assert cfg["CTS_APPLY_NDR"] == "root_only"
+          assert len(cfg["MANUAL_GLOBAL_PLACEMENTS"]) == 8704
           assert "begin : banks" in pathlib.Path("src/edgeweave.v").read_text()
           for stage in ("PL", "GRT"):
               assert cfg[stage+"_RESIZER_SETUP_SLACK_MARGIN"] == 0
