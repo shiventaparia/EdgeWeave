@@ -40,6 +40,8 @@ for old, new in [('"PL_TARGET_DENSITY_PCT": 60', '"PL_TARGET_DENSITY_PCT": 42'),
                   '  "GRT_RESIZER_SETUP_SLACK_MARGIN": 0.0'),
                  ('"GRT_ALLOW_CONGESTION": 1', '"GRT_ALLOW_CONGESTION": 0,\n'
                   '  "CTS_APPLY_NDR": "root_only",\n'
+                  # Repair runs before manual placement. Keep bank D buses intact.
+                  '  "RSZ_DONT_TOUCH_RX": "^core[.]payload",\n'
                   '  "GRT_LAYER_ADJUSTMENTS": [0.30, 0.20, 0.02, 0.20]')]:
     if settings.count(old) != 1:
         raise SystemExit("unexpected template configuration: " + old)

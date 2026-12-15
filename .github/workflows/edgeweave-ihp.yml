@@ -39,6 +39,7 @@ jobs:
           assert cfg["CLOCK_PERIOD"] == 83.33 and not cfg["GRT_ALLOW_CONGESTION"]
           assert cfg["GRT_LAYER_ADJUSTMENTS"] == [0.30, 0.20, 0.02, 0.20]
           assert cfg["CTS_APPLY_NDR"] == "root_only"
+          assert cfg["RSZ_DONT_TOUCH_RX"] == "^core[.]payload"
           seeds = cfg["MANUAL_GLOBAL_PLACEMENTS"]
           assert len(seeds) == len({tuple(p["location"]) for p in seeds.values()}) == 9088
           assert sum(n.endswith(".load_i") for n in seeds) == 384
