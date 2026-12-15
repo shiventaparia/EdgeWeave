@@ -30,7 +30,22 @@ jobs:
           if ! gh api "repos/shiventaparia/EdgeWeave/actions/runs/$RUN/artifacts" --jq '.artifacts[].name' | grep -Fxq GDS_logs; then
             job=$(gh api "repos/shiventaparia/EdgeWeave/actions/runs/$RUN/jobs" --jq '.jobs[] | select(.name=="gds") | .id')
             [[ "$job" =~ ^[0-9]+$ ]]
-            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/shiventaparia/EdgeWeave/actions/jobs/$job/logs" -o "$RUNNER_TEMP/gds.log"
+            api="repos/shiventaparia/EdgeWeave/actions/jobs/$job"
+            url="https://github.com/shiventaparia/EdgeWeave/actions/runs/$RUN/job/$job"
+            printf '### [IHP layout job](%s)\n\n' "$url" >> "$GITHUB_STEP_SUMMARY"
+            code=$(curl -sSL -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/$api/logs" -o "$RUNNER_TEMP/gds.log")
+            if [[ "$code" == 404 ]]; then
+              state=$(gh api "$api" --jq '.status')
+              if [[ "$state" == in_progress || "$state" == queued ]]; then
+                printf 'Layout job %s. Log archive pending.\n\n' "$state" | tee -a "$GITHUB_STEP_SUMMARY"
+                gh api "$api" --jq '.steps[] | select(.status != "pending") | "- " + .name + " (" + (.conclusion // .status) + ")"' | tee -a "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+            fi
+            if [[ "$code" != 200 ]]; then
+              echo "::error::Could not retrieve the layout log (HTTP $code)"
+              exit 1
+            fi
             python3 - "$RUNNER_TEMP/gds.log" <<'PY'
           import collections, re, sys
           recent = collections.deque(maxlen=24)
