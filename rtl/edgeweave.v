@@ -56,7 +56,10 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
       wire accept = append && (length >> BANK_BITS) == bank;
       for (lane=0; lane<24; lane=lane+1) begin : lanes
         wire [3:0] tap;
-        wire next_bit = accept ? incoming[lane] : payload[bank][lane];
+        // Place the feedback path beside its bank register in the IHP array.
+        wire next_bit;
+        sg13cmos5l_mux2_1 load_i(.A0(payload[bank][lane]), .A1(incoming[lane]),
+                                  .S(accept), .X(next_bit));
         sg13cmos5l_dfrbpq_1 data_i(.CLK(clk), .D(next_bit), .RESET_B(1'b1),
                                     .Q(payload[bank][lane]));
         // Keep each read tree with its four local groups of four rows.

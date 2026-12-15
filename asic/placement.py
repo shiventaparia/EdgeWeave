@@ -19,9 +19,10 @@ def locations():
         for lane in range(24):
             name = f"banks[{bank}].lanes[{lane}]"
             x = left + 20 + lane*16
+            place(name + ".load_i", x, bottom + 18*3.78)
             place(name + ".data_i", x, bottom + 19*3.78)
             for group in range(4):
                 place(f"{name}.groups[{group}].pick_i", x, bottom + (group*10+4)*3.78)
             place(name + ".read_i", x, bottom + 20*3.78)
-    assert len(cells) == 8704
+    assert len(cells) == 9088
     return cells

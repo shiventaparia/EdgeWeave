@@ -40,7 +40,7 @@ for old, new in [('"PL_TARGET_DENSITY_PCT": 60', '"PL_TARGET_DENSITY_PCT": 42'),
                   '  "GRT_RESIZER_SETUP_SLACK_MARGIN": 0.0'),
                  ('"GRT_ALLOW_CONGESTION": 1', '"GRT_ALLOW_CONGESTION": 0,\n'
                   '  "CTS_APPLY_NDR": "root_only",\n'
-                  '  "GRT_LAYER_ADJUSTMENTS": [0.30, 0.20, 0.10, 0.20]')]:
+                  '  "GRT_LAYER_ADJUSTMENTS": [0.30, 0.20, 0.02, 0.20]')]:
     if settings.count(old) != 1:
         raise SystemExit("unexpected template configuration: " + old)
     settings = settings.replace(old, new)
@@ -49,7 +49,7 @@ from placement import locations
 settings = settings.replace('"PL_TARGET_DENSITY_PCT": 42',
                             '"MANUAL_GLOBAL_PLACEMENTS": ' + json.dumps(locations()) +
                             ',\n  "PL_TARGET_DENSITY_PCT": 42')
-assert len(json.loads(settings)["MANUAL_GLOBAL_PLACEMENTS"]) == 8704
+assert len(json.loads(settings)["MANUAL_GLOBAL_PLACEMENTS"]) == 9088
 config.write_text(settings)
 for p in [target/"test"/"tb.v",target/"test"/"Makefile"]:
     t=p.read_text().replace("tt_um_example user_project","tt_um_edgeweave user_project")
