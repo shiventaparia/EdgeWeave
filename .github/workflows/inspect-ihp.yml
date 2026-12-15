@@ -49,10 +49,19 @@ jobs:
             python3 - "$RUNNER_TEMP/gds.log" <<'PY'
           import collections, re, sys
           recent = collections.deque(maxlen=24)
+          tail = collections.deque(maxlen=10)
+          stamp = None
           with open(sys.argv[1], errors="replace") as logs:
               for line in logs:
+                  if re.match(r"^\d{4}-\d\d-\d\dT",line):
+                      stamp = line[:28]
+                  if re.search(r"\[(INFO|WARNING|ERROR) [A-Z]{2,5}-\d+\]|[Ee]lapsed time|[Rr]outing iteration|[Pp]eak memory",line):
+                      tail.append(line.strip()[:200])
                   if re.search(r"─{4,} [A-Za-z]|GRT-0096|Metal[234] +[0-9]|DRT-|\[ERROR|[Vv]iolating endpoints|[Vv]iolations =|RSZ-0032|[Ss]lack [(:]",line):
                       recent.append(line.strip())
+          print("Last archived log timestamp UTC",stamp)
+          for entry in tail:
+              print("physical",ascii(entry).replace("::",": "))
           for entry in recent:
               print("stage",ascii(re.sub(r'─+', '-',entry[:200])).replace("::",": "))
           PY
@@ -114,7 +123,7 @@ jobs:
                   a=totals[cat]; x,y=span(pts); a[0]+=1; a[1]+=round(x); a[2]+=round(y)
               print("HPWL groups nets x y",dict(totals))
           for d in sorted(Path(".").glob("[0-9]*-*")):
-              if not re.search("globalrouting|resizertimingpostcts|stamidpnr-2|stapostpnr|detailedrouting",d.name):
+              if not re.search("globalrouting|resizertimingpostcts|stamidpnr-2|stapostpnr|detailedrouting|rcx|checkersetup|checkerhold|checkerslew",d.name):
                   continue
               print(d.name)
               for f in d.glob("*.log"):
@@ -126,6 +135,8 @@ jobs:
                   for k,v in metrics.items():
                       if re.match(r"timing__(setup|hold)__(ws|wns|tns|vio__count)$|design__instance__area$|design__instance__utilization$",k):
                           print(k,v)
+                      elif "stapostpnr" in d.name and re.match(r"timing__(setup|hold)__(ws|tns|vio__count)__corner:|design__(max_slew|max_cap|max_fanout)__|timing__unconstrained",k):
+                          print("signoff",k,v)
               for f in d.rglob("summary.rpt"):
                   print(f, f.read_text(errors="replace")[:1500])
           PY
