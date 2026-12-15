@@ -32,24 +32,35 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
   // COMMIT and RUN are distinct later requests, so fetch cannot race it.
   reg pending;
   reg [ADDR_BITS-1:0] row;
-  reg [23:0] payload;
+  // A private data register per 16-word bank keeps the latch data wires
+  // local. Smaller test configurations use one bank if necessary.
+  localparam BANK_BITS = ADDR_BITS < 4 ? ADDR_BITS : 4;
+  localparam BANKS = 1 << (ADDR_BITS - BANK_BITS);
+  wire [23:0] payload [0:BANKS-1];
   wire append = rst_n && request && !busy && parser == LOAD_WORD && parts == 5;
   always @(posedge clk) begin
     pending <= append;
     if (append) begin
       row <= length[ADDR_BITS-1:0];
-      payload <= {shift[19:0],h_data};
     end
   end
 
-  genvar w, b;
+  genvar bank, w, b;
   generate
+    for (bank=0; bank<BANKS; bank=bank+1) begin : banks
+      reg [23:0] staged;
+      always @(posedge clk) begin
+        if (append && (length >> BANK_BITS) == bank)
+          staged <= {shift[19:0],h_data};
+      end
+      assign payload[bank] = staged;
+    end
     for (w=0; w<(1<<ADDR_BITS); w=w+1) begin : words
       wire write_phase;
       sg13cmos5l_lgcp_1 gate_i(.CLK(clk), .GATE(pending && row == w[ADDR_BITS-1:0]),
                                .GCLK(write_phase));
       for (b=0; b<24; b=b+1) begin : bits
-        sg13cmos5l_dlhq_1 bit_i(.GATE(write_phase), .D(payload[b]), .Q(mem[w][b]));
+        sg13cmos5l_dlhq_1 bit_i(.GATE(write_phase), .D(payload[w >> BANK_BITS][b]), .Q(mem[w][b]));
       end
     end
   endgenerate

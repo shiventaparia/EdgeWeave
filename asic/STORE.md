@@ -6,6 +6,14 @@ The IHP build retains the 256 x 24-bit store. On the last nibble of APPEND, the 
 
 The workflow uses the prepared core with EDGEWEAVE_IHP defined, targets 42% placement density and requires global routing without overflow. CLOCK_PERIOD is 83.33 ns for the declared 12 MHz operating point. The previous template used a 20 ns constraint. Compare slack only at the reported clock period.
 
+## Routing the banked store
+
+[Run 49547709917](https://github.com/shiventaparia/EdgeWeave/actions/runs/49547709917) passed post-CTS repair and stopped at global routing with GRT-0116. [Archived metrics](https://github.com/shiventaparia/EdgeWeave/actions/runs/49580306263) show 92,364 of 103,145 overflow units on Metal3. The last intermediate STA reported 0 ns setup and +0.283445 ns hold worst slack. No final timing or layout resulted.
+
+Each of 16 banks now stages its own 24-bit word. Each staged bit feeds 16 latches instead of 256. The input bus drives the bank registers, and only the addressed bank captures an APPEND. The write phase, capacity and external interface are unchanged. This spends 360 additional flip-flops to give placement more local connections.
+
+The global router reserves 20% on Metal2 and Metal4 and 10% on Metal3. Metal1 stays outside the signal routing range. Clock tree extra spacing is restricted to root nets. These are planning settings. The build still requires no global overflow and leaves detailed routing, foundry spacing rules, timing checks and precheck enabled.
+
 ## Reproduce the functional comparison
 
 Use Icarus 13 and the [IHP model directory](https://github.com/IHP-GmbH/IHP-Open-PDK/tree/e73adb4045731ddec21634146d536380057f6a26/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog) containing sg13cmos5l_udp.v and sg13cmos5l_stdcell.v. From the repository root run
@@ -25,6 +33,7 @@ Local Yosys 0.23, flattened synthesis without ABC followed by dfflibmap and ABC 
 | Variant | Mapped cells | Summed cell area in square micrometres |
 | --- | ---: | ---: |
 | Synchronous array | 24,494 | 503,912 |
-| 256 gates and 6,144 latches | 12,504 | 266,722 |
+| Shared staging, 256 gates and 6,144 latches | 12,504 | 266,722 |
+| 16 staging banks, same gates and latches | 13,498 | 291,595 |
 
-This is a local 47.1% reduction in summed cell area. It excludes physical buffers, power distribution and wiring. The 8x4 tile allocation is unchanged. Only the official workflow reports physical routing, setup and hold, precheck and post-layout gate test results.
+The banked store uses 9.3% more mapped area than shared staging and 42.1% less than the synchronous implementation. It excludes physical buffers, power distribution and wiring. The 8x4 tile allocation is unchanged. Only the official workflow reports physical routing, setup and hold, precheck and post-layout gate test results.
