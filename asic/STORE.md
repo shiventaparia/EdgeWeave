@@ -22,7 +22,9 @@ The IHP implementation now uses explicit four-input selectors. Within each bank,
 
 ## Placing the write feedback
 
-[Run 49592967672](https://github.com/shiventaparia/EdgeWeave/actions/runs/49592967672) used 8,704 seeds and a 10% Metal3 reserve. It left 1,577 units of horizontal overflow. The [current experiment](../BUILD_HISTORY.md) adds a named two-input selector for each bank and lane. A low accept signal returns the saved bit to its own register. A high signal captures the incoming bit. Each selector starts one 3.78 micrometre row from its register. The workflow checks for 384 write selectors and unique starting points. Legalization may move cells.
+[Run 49592967672](https://github.com/shiventaparia/EdgeWeave/actions/runs/49592967672) used 8,704 seeds and a 10% Metal3 reserve. It left 1,577 units of horizontal overflow. [Run 49607708701](https://github.com/shiventaparia/EdgeWeave/actions/runs/49607708701) added a named two-input selector for each bank and lane. A low accept signal returns the saved bit to its own register. A high signal captures the incoming bit. Each selector starts one 3.78 micrometre row from its register. The workflow checks for 384 write selectors and unique starting points. Legalization may move cells.
+
+The write-selector run increased overflow to 6,609. [Comparing input drivers](../BUILD_HISTORY.md#6-why-preserve-the-payload-nets) identified a split before manual placement. The current overlay sets RSZ_DONT_TOUCH_RX to `^core[.]payload` to keep those 384 write signals intact. This limits resizing on those nets, so the physical results must include electrical checks.
 
 ## Reproduce the functional comparison
 

@@ -1,6 +1,6 @@
 # EdgeWeave
 
-[![IHP layout and checks](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml/badge.svg?branch=main)](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml) | [Current build](https://github.com/shiventaparia/EdgeWeave/actions/runs/49607708701) | [Previous builds and failure analysis](BUILD_HISTORY.md)
+[![IHP layout and checks](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml/badge.svg?branch=main)](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml) | [Current build](https://github.com/shiventaparia/EdgeWeave/actions/runs/49613906670) | [Previous builds and failure analysis](BUILD_HISTORY.md)
 
 EdgeWeave is a programmable pin engine for the [Jane Street Protocol Emulator ASIC Competition](https://blog.janestreet.com/protocol-emulator-asic-competition/). A host loads 24-bit instructions into a 256-word store. The same eight pins can transmit a UART frame, follow a keyboard clock or wait for an I²C target to release a line.
 
@@ -88,15 +88,15 @@ This compares the generic synthesized wrapper and RTL through their pins for 22,
 
 [ASIC store and routing checks](asic/STORE.md) describes the 8x4 IHP build, cell-model regression and the distinction between local area estimates and routed results.
 
-**ASIC** &mdash; [Revision 78ec877](https://github.com/shiventaparia/EdgeWeave/actions/runs/49607708701) tests 16 banks at 12 MHz. It places 384 write selectors beside their registers. Local synthesis matched all 9,088 placements. In simulation the IHP cell models matched the reference through three full program loads and a reset during a write. The prepared wrapper matched 22,218 I2C cycles. See the [build record](BUILD_HISTORY.md) for layout, final timing, precheck and gate-level status.
+**ASIC** &mdash; [Revision 23819e0](https://github.com/shiventaparia/EdgeWeave/actions/runs/49613906670) tests 16 banks at 12 MHz. It preserves 384 local write signals during repair so OpenROAD can route them after bank placement. Local synthesis matched all 9,088 placements. In simulation the IHP cell models matched the reference through three full program loads and a reset during a write. The prepared wrapper matched 22,218 I2C cycles. See the [build record](BUILD_HISTORY.md) for layout, final timing, precheck and gate-level status.
 
 **FPGA** &mdash; The [standalone PYNQ-Z2 build](fpga/LAB.md) passed Vivado routing, timing and board-model simulation. The separate [debug wrapper](fpga/README.md) uses stubbed debug IP in simulation. Physical board measurements remain outstanding.
 
 ## Previous builds and why they failed
 
-The original array reached detailed routing with disconnected guides. A smaller latch array timed out during timing repair. Once timing repair finished, splitting the write path across 16 banks increased routing overflow from 103,145 to 138,984 units. Grouping the read trees with the memory rows reduced that to **1,577**. The remaining congestion was entirely on Metal3.
+The original array reached detailed routing with disconnected guides. A smaller latch array timed out during timing repair. Once timing repair finished, splitting the write path across 16 banks increased routing overflow from 103,145 to 138,984 units. Grouping the read trees with the memory rows reduced that to **1,577**. The remaining congestion was entirely on Metal3. Moving the write selectors and lowering the Metal3 reserve raised overflow to 6,609. The archived layout shows that the repair step split the 384 bank signals across 1,151 nets before the cells moved.
 
-[Compare all five attempts, the router reports and the changes each one motivated](BUILD_HISTORY.md#previous-builds-and-why-they-stopped).
+[Compare all six attempts, the router reports and the changes each one motivated](BUILD_HISTORY.md#previous-builds-and-why-they-stopped).
 
 ## License and AI use
 
