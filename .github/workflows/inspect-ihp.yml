@@ -16,7 +16,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/shiventaparia/EdgeWeave/actions/jobs/152323769382/logs > "$RUNNER_TEMP/job.txt"
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/shiventaparia/EdgeWeave/actions/jobs/152323769382/logs -o "$RUNNER_TEMP/job.txt"
           python3 - "$RUNNER_TEMP/job.txt" <<'PY'
           import sys, re, collections
           tail = collections.deque(maxlen=32)
@@ -33,5 +33,5 @@ jobs:
                       hourly[line[:15]] = line
                   tail.append(line)
           for entry in [*marks,*hourly.values(),*tail]:
-              print("stage |", entry.replace("::",": "))
+              print("stage |", ascii(entry).replace("::",": "))
           PY
