@@ -29,11 +29,15 @@ f.write_text(s)
 for p in (root/"rtl").glob("*.v"): copy(p,target/"src"/p.name)
 core = target / "src/edgeweave.v"
 core.write_text(chr(96) + "define EDGEWEAVE_IHP\n" + core.read_text())
+# Latch borrowing reports zero setup slack at the D pin. Repair only
+# negative slack, without changing hold repair or final corner checks.
 # Spread the smaller latch array. Close timing at the advertised 12 MHz.
 config = target / "src/config.json"
 settings = config.read_text()
 for old, new in [('"PL_TARGET_DENSITY_PCT": 60', '"PL_TARGET_DENSITY_PCT": 42'),
-                 ('"CLOCK_PERIOD": 20', '"CLOCK_PERIOD": 83.33'),
+                 ('"CLOCK_PERIOD": 20', '"CLOCK_PERIOD": 83.33,\n'
+                  '  "PL_RESIZER_SETUP_SLACK_MARGIN": 0.0,\n'
+                  '  "GRT_RESIZER_SETUP_SLACK_MARGIN": 0.0'),
                  ('"GRT_ALLOW_CONGESTION": 1', '"GRT_ALLOW_CONGESTION": 0')]:
     if settings.count(old) != 1:
         raise SystemExit("unexpected template configuration: " + old)
