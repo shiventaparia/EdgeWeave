@@ -42,7 +42,14 @@ def locations():
                 place(f"columns[{bank%4}].inputs_i[{i}].bus_i", left+20+i*16, bottom+42*3.78)
             for sel in range(4):
                 place(f"columns[{bank%4}].addr_i[{sel}].pc_i", left+20+(10+sel)*16, bottom+43*3.78)
-    assert len(cells) == len({tuple(c["location"]) for c in cells.values()}) == 10864
+    # Half-width trunk segments meet near column boundaries.
+    for i in range(28):
+        y = 340 + 3.78*(i//7)
+        x = 404 + 8*(i%7)
+        place(f"trunks[{i}].root_i", x+428, y)
+        for half in range(2):
+            place(f"trunks[{i}].regions[{half}].branch_i", x+856*half, y)
+    assert len(cells) == len({tuple(c["location"]) for c in cells.values()}) == 10948
     return cells
 
 
@@ -59,7 +66,7 @@ def place_reset_ties(cells):
         name = f"{reg}_{index}"
         assert name not in cells
         cells[name] = {"location": [x, round(y + 3 * 3.78, 3)], "orientation": "N"}
-    assert len(cells) == len({tuple(c["location"]) for c in cells.values()}) == 11248
+    assert len(cells) == len({tuple(c["location"]) for c in cells.values()}) == 11332
     return cells
 
 
@@ -72,7 +79,7 @@ def place_controls(cells):
     # Grid includes tree rows. The search excludes occupied sites.
     free_rows = (0, 2, 6, 8, 9, 10, 12, 16, 26, 28, 29, 30, 32, 36, 38, 39, 40, 41, 42, 43)
     bins = Counter()
-    assert len(cells) == 11248
+    assert len(cells) == 11332
     with Path(__file__).with_name("control_placement.csv").open(encoding="ascii", newline="") as f:
         for item in csv.DictReader(f):
             name = item["instance"]
