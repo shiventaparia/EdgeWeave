@@ -1,0 +1,92 @@
+name: Verify all program addresses through wrapper pins
+on:
+  push:
+    branches: [experiment/store-trees-65bade4]
+    paths: ['.github/workflows/store-pins.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  routed_pins:
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/store-trees-65bade4'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - run: 49854240396
+            artifact: mapped-def
+            sha: c2efa815e9447b2af710d7f43e851ffbc55daa41
+          - run: 49723182697
+            artifact: tt_submission
+            sha: 65bade4c2d44f172ef5e872c829d83af14af1af5
+          - run: 49786502168
+            artifact: tt_submission
+            sha: 22d9cb90c0906fd4b6c99e8678cfee5de7808048
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.artifact }}
+          path: layout
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.sha }}
+          path: compared
+          persist-credentials: false
+      - name: Check external pins on the selected snapshot
+        env:
+          SOURCE: ${{ matrix.sha }}
+          RUN: ${{ matrix.run }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://github.com/TinyTapeout/iverilog/releases/download/v13.0/iverilog_13.0-1_amd64.deb -o "$RUNNER_TEMP/iv.deb"
+          dpkg-deb -x "$RUNNER_TEMP/iv.deb" "$RUNNER_TEMP/iv"
+          export PATH="$RUNNER_TEMP/iv/usr/bin:$PATH"
+          base=$(dirname "$(find "$RUNNER_TEMP/iv" -name ivl -type f -print -quit)")
+          test -x "$base/ivl"
+          export IVL_BASE="$base"
+          for kind in udp stdcell; do
+            curl -fsSL "https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/e73adb4045731ddec21634146d536380057f6a26/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog/sg13cmos5l_$kind.v" -o "$kind.v"
+          done
+          sha256sum -c <<'SUMS'
+          5491a3edf7468792b5222e7abe057e0583a407c01b2086d4fd44a55b6cf88055  udp.v
+          485945f1b167daa68354548f46c95bdbff7d931516fc5b4edd47f2e2cd555735  stdcell.v
+          SUMS
+          cd "$GITHUB_WORKSPACE"
+          test "$(git -C compared rev-parse HEAD)" = "$SOURCE"
+          cmp rtl/tt_um_edgeweave.v compared/rtl/tt_um_edgeweave.v
+          if [ "$RUN" = 49854240396 ]; then
+            cmp rtl/edgeweave.v compared/rtl/edgeweave.v
+            nl=$(find layout -path '*-openroad-cts/*.nl.v' -print -quit)
+          else
+            test "$(jq -r .commit layout/tt_submission/commit_id.json)" = "$SOURCE"
+            test "$(jq -r .workflow_url layout/tt_submission/commit_id.json)" = "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"
+            nl=layout/tt_submission/tt_um_edgeweave.v
+            sha256sum layout/tt_submission/tt_um_edgeweave.gds
+          fi
+          test -s "$nl"
+          sha256sum "$nl"
+          printf '\x60define FUNCTIONAL\n\x60define SIM\n' > "$RUNNER_TEMP/design.v"
+          for src in "$RUNNER_TEMP/udp.v" "$RUNNER_TEMP/stdcell.v" "$nl"; do
+            cat "$src" >> "$RUNNER_TEMP/design.v"
+            echo >> "$RUNNER_TEMP/design.v"
+          done
+          if [ "$RUN" = 49786502168 ]; then
+            # This archived design is a known negative control. Require the exact failure.
+            iverilog -B "$base" -g2012 -s tb_store_pins -o "$RUNNER_TEMP/negative" sim/tb_store_pins.v "$RUNNER_TEMP/design.v"
+            if vvp -M "$base" "$RUNNER_TEMP/negative" > "$RUNNER_TEMP/trace" 2>&1; then
+              echo "The rejected design unexpectedly passed"; exit 1
+            fi
+            cat "$RUNNER_TEMP/trace"
+            grep -E 'FATAL: .*fetch pass=0 slot=0 .*got .*([xXzZ])' "$RUNNER_TEMP/trace"
+          elif [ "$RUN" = 49854240396 ]; then
+            python3 verify.py --netlist "$RUNNER_TEMP/design.v"
+          else
+            python3 verify.py --demo --netlist "$RUNNER_TEMP/design.v"
+          fi
