@@ -4,13 +4,13 @@
 
 ## Current experiment
 
-[Run 49706462849](https://github.com/shiventaparia/EdgeWeave/actions/runs/49706462849) tests [7049403](https://github.com/shiventaparia/EdgeWeave/commit/7049403). The interface remains eight pins and a 256 x 24-bit program store. The ASIC uses 16 banks in an 8x4 Tiny Tapeout footprint at 12 MHz. The FPGA uses the original synchronous array.
+[Run 49723182697](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697) tests [65bade4](https://github.com/shiventaparia/EdgeWeave/commit/65bade4). The interface remains eight pins and a 256 x 24-bit program store. The ASIC uses 16 banks in an 8x4 Tiny Tapeout footprint at 12 MHz. The FPGA uses the original synchronous array.
 
-Build nine places 384 constant-high cells in the same columns as their staging registers. Each starting point is three rows (11.34 micrometres) from its register. The goal is to shorten reset connections that crossed the array after the registers moved. The total is now 9,472 starting locations. The RTL, clock, routing reserves and signoff checks match build eight. Legalization and routing determine the actual distances.
+Build ten places 877 control cells and buffers near their connected logic, bringing the total to 10,349 starting points. The RTL, clock target, routing reserves, register grid and reset ties are unchanged from build nine. The [bounded placement comparison](#9-what-still-crossed-the-array) explains how these locations were chosen.
 
 | Required result | Latest verified evidence |
 | --- | --- |
-| [Prepared wrapper comparison](https://github.com/shiventaparia/EdgeWeave/actions/runs/49706462849/job/153116192560) | Passed before layout |
+| [Prepared wrapper comparison](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/job/153171386656) | Passed before layout |
 | GDS and physical checks | Awaiting layout result |
 | Final setup and hold | Awaiting extracted timing at 83.33 ns |
 | Tiny Tapeout precheck | Depends on GDS |
@@ -31,8 +31,9 @@ A green inspection job means the diagnostic script ran. Only the layout workflow
 | [Placed write selectors](https://github.com/shiventaparia/EdgeWeave/actions/runs/49607708701) `78ec877` | Global routing | 264,140 / 373,865 | 6,609 | Congestion increased |
 | [Preserved bank signals](https://github.com/shiventaparia/EdgeWeave/actions/runs/49613906670) `23819e0` | Detailed routing | 186,344 / 373,865 | 0 | 345-minute action timeout |
 | [Extra routing reserves](https://github.com/shiventaparia/EdgeWeave/actions/runs/49688506782) `7fa3139` | Global routing | 181,666 / 261,030 | 4,531 | GRT-0116 |
+| [Local reset ties](https://github.com/shiventaparia/EdgeWeave/actions/runs/49706462849) `7049403` | Global routing | 157,573 / 261,030 | 598 | GRT-0116 |
 
-Overflow counts excess demand on individual routing edges across layers. A layer can have spare capacity overall and still be full in a particular corridor. The first build allowed global overflow, so reaching detailed routing did not mean its global routing passed. None of these eight runs produced final signoff timing, a precheck pass or a gate-level result.
+Overflow counts excess demand on individual routing edges across layers. A layer can have spare capacity overall and still be full in a particular corridor. The first build allowed global overflow, so reaching detailed routing did not mean its global routing passed. None of these nine runs produced final signoff timing, a precheck pass or a gate-level result.
 
 ### 1. Why change the store?
 
@@ -81,6 +82,29 @@ Build eight increased Metal2 and Metal3 reserves to 40% and 30%. [Step 39](https
 
 The [placement audit](https://github.com/shiventaparia/EdgeWeave/actions/runs/49706268072/job/153115569526) matched all 384 register-to-tie pairs and verified each generated name before manual placement. The name suffixes depend on the pinned synthesis and repair steps. Repeat the audit after changing the netlist or tools.
 
+### 9. What still crossed the array?
+
+[Build nine](https://github.com/shiventaparia/EdgeWeave/actions/runs/49706268072/job/153169683980) stopped at step 39 with GRT-0116. All 598 overflow units were on Metal3. The tie audit matched all 384 register connections. The number of nets crossing the busiest sampled vertical line dropped from 1,272 to 1,103. The bank read outputs alone still covered 171,229 micrometres of combined horizontal span. The two first-level selector inputs added 287,375 micrometres.
+
+| Global route | Metal3 demand / resources | Total overflow | Global wire length |
+| --- | ---: | ---: | ---: |
+| 7 | 186,344 / 373,865 | 0 | n/a |
+| 8 | 181,666 / 261,030 | 4,531 | 3,211,387 um |
+| 9 | 157,573 / 261,030 | 598 | 2,579,983 um |
+
+Only build seven reached detailed routing among these three. It left 1,551 violations at the last reported iteration. Its larger Metal3 capacity makes direct comparisons of overflow alone misleading.
+
+The [placement experiment](https://github.com/shiventaparia/EdgeWeave/actions/runs/49722979519/job/153170716990) used the archived post-clock-tree netlist from build nine. It tried six passes of moving combinational cells to unseeded grid locations near their neighbours. The objective weights horizontal span at 1 and vertical span at 0.7. The table measures cell-origin bounding boxes and peak crossings at 17 vertical cuts spaced 100 micrometres apart.
+
+| Candidate | Cells moved | Horizontal span (um) | Vertical span (um) | Peak crossings |
+| --- | ---: | ---: | ---: | ---: |
+| Archived positions | 0 | 1,090,220 | 702,589 | 1,103 |
+| Immediate neighbours | 796 | 867,615 | 516,594 | 831 |
+| Include another logic level | 937 | 847,344 | 496,927 | 796 |
+| Limit occupied slots to 8 of 20 per block | 877 | 859,352 | 503,954 | 827 |
+
+Build ten uses the last candidate to leave more space for legalization. Using earlier coordinates where available on the same graph also reduced the estimated peak from 1,143 to 873. This calculation omits physical pin shapes, obstacles, legalization and rerouting. Actual routing and signoff are still required.
+
 ### Intermediate timing
 
 | Revision | Intermediate setup slack (ns) | Intermediate hold slack (ns) |
@@ -90,5 +114,6 @@ The [placement audit](https://github.com/shiventaparia/EdgeWeave/actions/runs/49
 | `29379e5` | 0 | +0.289703 |
 | `78ec877` | 0 | +0.286430 |
 | `7fa3139` | 0 | +0.282844 |
+| `7049403` | 0 | +0.280537 |
 
 These are intermediate static timing reports before global routing. For each new run, record the commit, last completed step, overflow by layer, final extracted setup and hold if available, and separate precheck and gate-level outcomes. Archived logs may expire.
