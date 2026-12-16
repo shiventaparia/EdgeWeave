@@ -63,9 +63,11 @@ for f in reports:
         # OpenSTA omits printed slack for some max-fanout rows (e.g. 9 vs 8).
         pin,limit,actual=l.split()[:3]
         slack=float(limit)-float(actual)
-        net=pin_net.get(pin.replace(chr(92),""),"?")
+        key=pin.replace(chr(92),"")
+        # OpenSTA names top-level ports without the DEF PIN/ prefix.
+        net=pin_net.get(key,pin_net.get("PIN/"+key,"?"))
         driver=drivers.get(net,"?")
-        bad[section].append((float(slack),pin,net,driver,classes.get(net,"?"),cells.get(driver.split("/")[0],"?"),limit,actual))
+        bad[section].append((float(slack),pin,net,driver,classes.get(net,"?"),"input port" if driver.startswith("PIN/") else cells.get(driver.split("/")[0],"?"),limit,actual))
     print("Violating rows",f.parent.name,{k:len(v) for k,v in bad.items()})
     for section,rows in sorted(bad.items()):
         assert all(r[2]!="?" and r[3]!="?" for r in rows),section
