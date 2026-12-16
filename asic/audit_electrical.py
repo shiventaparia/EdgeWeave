@@ -36,6 +36,9 @@ for net in data.split("\nNETS ")[-1].split("END NETS")[0].split("\n    - ")[1:]:
         if any(match in s for s in group):
             classes[name]=label
             break
+for pin in ["fanout229/X","fanout241/X","core.banks[0].lanes[0].data_i/Q"]:
+    pins=nodes[pin_net[pin]]
+    print("LOADS",pin,collections.Counter(re.sub(r'\\d+','#',x) for x in pins))
 print("DEF",len(cells),len(nodes),len(drivers))
 for f in sorted(sta.rglob("checks.rpt")):
     print("CORNER",f.parent.name)
@@ -53,7 +56,9 @@ for f in sorted(sta.rglob("checks.rpt")):
         fields=l.split()
         if len(fields)==4:
             fields.insert(0,previous)
-        pin,limit,actual,slack=fields[-5:-1]
+        if len(fields)!=5 or not fields[1].replace(".","").isdigit():
+            print("Wrapped",previous[:130],l[:130],fields[:7])
+        pin,limit,actual,slack=fields[:4]
         net=pin_net.get(pin.replace(chr(92),""),"?")
         driver=drivers.get(net,"?")
         bad[section].append((float(slack),pin,net,driver,classes.get(net,"?"),cells.get(driver.split("/")[0],"?"),limit,actual))
