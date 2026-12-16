@@ -18,13 +18,17 @@ The global router reserves 40% on Metal2, 30% on Metal3 and 20% on Metal4. [Buil
 
 [Banking alone](https://github.com/shiventaparia/EdgeWeave/actions/runs/49581113800) increased Metal3 demand to 417,155 against 350,303 available. [Post-CTS placement](https://github.com/shiventaparia/EdgeWeave/actions/runs/49591880631) showed a median horizontal span of 1,147 micrometres per 24-bit word. The bits in one word shared a clock gate but extended across most of the die.
 
-The IHP implementation now uses explicit four-input selectors. Within each bank, four groups of four words feed a final selector per bit. The bottom four PC bits select the word and the upper bits select the bank. The [placement generator](placement.py) now gives LibreLane 9,088 starting positions in a four-by-four grid. Each word starts with a 368 micrometre span between its outer latch origins. These are initial positions, not measurements after legalization or routing. The standard detailed placer, clock tree, global router and detailed router still run.
+The IHP implementation now uses explicit four-input selectors. Within each bank, four groups of four words feed a final selector per bit. The bottom four PC bits select the word and the upper bits select the bank. The [placement generator](placement.py) now gives LibreLane 9,472 starting positions in a four-by-four grid. Each word starts with a 368 micrometre span between its outer latch origins. These are initial positions, not measurements after legalization or routing. The standard detailed placer, clock tree, global router and detailed router still run.
 
 ## Placing the write feedback
 
 [Run 49592967672](https://github.com/shiventaparia/EdgeWeave/actions/runs/49592967672) used 8,704 seeds and a 10% Metal3 reserve. It left 1,577 units of horizontal overflow. [Run 49607708701](https://github.com/shiventaparia/EdgeWeave/actions/runs/49607708701) added a named two-input selector for each bank and lane. A low accept signal returns the saved bit to its own register. A high signal captures the incoming bit. Each selector starts one 3.78 micrometre row from its register. The workflow checks for 384 write selectors and unique starting points. Legalization may move cells.
 
 The write-selector run increased overflow to 6,609. [Comparing input drivers](../BUILD_HISTORY.md#6-why-preserve-the-payload-nets) identified a split before manual placement. The current overlay sets RSZ_DONT_TOUCH_RX to `^core[.]payload` to keep those 384 write signals intact. This limits resizing on those nets, so the physical results must include electrical checks.
+
+## Keeping reset ties with the registers
+
+The IHP staging registers use an inactive, constant-high reset. OpenROAD creates one tie cell per reset input during repair. Manual placement then moves the registers. [Build eight measurements](../BUILD_HISTORY.md#8-why-move-the-reset-ties) showed that the tie cells could remain hundreds of micrometres away. Build nine adds these 384 cells to the placement map, in the same column as each register. The workflow checks unique locations and every starting offset. The names depend on repair order and must be checked against the DEF when synthesis changes.
 
 ## Reproduce the functional comparison
 
