@@ -25,4 +25,26 @@ Setup slack reaches zero with latch borrowing. There is no demonstrated positive
 
 [Candidate 4aec9d0](https://github.com/shiventaparia/EdgeWeave/actions/runs/49745843026) enables LibreLane's post-global-route design repair on the same placement. This uses global routing estimates for sizing and buffering before antenna repair. Antenna repair can add loads later. The protected bank nets remain a known limitation. The clock, electrical constraints, antenna checks, RTL, FPGA and pin tests are unchanged.
 
-Retain build ten as the reference. Promotion requires comparing extracted electrical results, timing, DRC, LVS, antenna, official precheck, gate simulation and routed pin tests. Branch-only workflows are for the experiment and must stay off main. A separate architectural option would divide each 16-latch write bus into two locally buffered eight-load segments and keep feedback on the register side. That changes the synthesized cells and requires regenerating the placement map and rechecking write timing.
+## Candidate results and decision
+
+**Keep build #10.** The experiment introduced an antenna violation and raised the worst fanout. It reduced the peak transition time and capacitance, but increased the number of slow-corner pins over the transition limit. Neither build meets all electrical limits.
+
+The [candidate run](https://github.com/shiventaparia/EdgeWeave/actions/runs/49745843026) used `4aec9d00996c0c7b1040b64b9d8376625b3c84fe`. The [report inspector](https://github.com/shiventaparia/EdgeWeave/actions/runs/49766396113/job/153340135243) read GDS_logs artifact 16983660271. At step 41, OpenROAD reported one fanout and 31 capacitance violations and inserted one buffer. This was before port diode insertion, antenna repair, detailed routing and extraction. Those counts cannot substitute for the [extracted checks](https://github.com/shiventaparia/EdgeWeave/actions/runs/49745843026/job/153311588090) from step 56.
+
+| Candidate corner | Setup / hold worst slack (ns) | Fanout nets | Capacitance nets | Slew pins / nets |
+| --- | --- | ---: | ---: | ---: |
+| Fast | 0 / +0.1263 | 442 | 91 | 0 / 0 |
+| Typical | 0 / +0.3334 | 442 | 88 | 16 / 1 |
+| Slow | 0 / +0.6752 | 442 | 88 | 1,308 / 84 |
+
+The period and uncertainty are unchanged. Setup and hold TNS remain zero. Worst setup slack is still zero. The minimum hold slack improved by about 0.0016 ns while slow-corner hold slack decreased by about 0.0134 ns.
+
+* All 384 overloaded staging outputs remain. The largest fanout rose from 44 to 45 on the candidate's `fanout243/X`, including 37 diode loads.
+* Worst slow-corner capacitance dropped to 0.589212 pF on `fanout233/X` with 25 diode loads. Worst transition dropped to 3.828747 ns on the net driven by `fanout240/X` with 18 diode loads. All three extreme cases are minimum-size write-input buffers. Write inputs account for 1,168 slow-corner slew pins on 45 nets.
+* [Layout](https://github.com/shiventaparia/EdgeWeave/actions/runs/49745843026/job/153245167570) passed with zero router DRC, Magic DRC and LVS errors. Step 47 reports one antenna violation on Metal3, net `core.bank_read[10][4]`, pin `_3293_/B`, partial area ratio 246.31 against 200.00. The reference had zero. A passing layout job does not clear this finding.
+* [Official gate simulation](https://github.com/shiventaparia/EdgeWeave/actions/runs/49745843026/job/153311588102) passed 1/1. The [routed pin regression](https://github.com/shiventaparia/EdgeWeave/actions/runs/49745843026/job/153311587980) matched RTL for 22,218 I²C cycles and passed the simulated board fault and recovery cases. Both consumed `tt_submission` artifact 16983500564. GDS SHA-256 was `7b46bbd4e52386864daa039ce49705c974494bb7de31af1ef6d5cda81648daba`.
+* [Official precheck](https://github.com/shiventaparia/EdgeWeave/actions/runs/49745843026/job/153311587917) passed 10/10 on the same artifact. The [XML inspection](https://github.com/shiventaparia/EdgeWeave/actions/runs/49766396113/job/153340135243) of precheck_reports 16987315073 found zero errors, failures or skipped cases and zero items in all three KLayout reports. The separate OpenROAD antenna check remains unresolved.
+
+## Next design decision
+
+Do not merge this experimental branch. Test one bank first with two local buffer branches per staging output, eight latch inputs per branch and feedback kept at the register. This trades area and routing space for lower fanout. Eight loads leave no spare capacity for diodes, so measure actual post-antenna loads before scaling up. Separately test shorter write-input distribution paths with explicit diode headroom. Regenerate placement constraints if cell identities change. Require equivalence, extracted timing, electrical and antenna checks, physical verification and both simulation suites before replacing the reference.
