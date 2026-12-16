@@ -43,3 +43,28 @@ def place_reset_ties(cells):
         cells[name] = {"location": [x, round(y + 3 * 3.78, 3)], "orientation": "N"}
     assert len(cells) == len({tuple(c["location"]) for c in cells.values()}) == 9472
     return cells
+
+
+def place_controls(cells):
+    """Place the control and buffer subset selected by inspect-ihp.yml."""
+    import csv
+    from collections import Counter
+    from pathlib import Path
+
+    # These spaces are outside the seeded latch, staging and selector rows.
+    free_rows = (0, 2, 6, 8, 9, 10, 12, 16, 26, 28, 29, 30, 32, 36, 38, 39, 40, 41, 42, 43)
+    bins = Counter()
+    assert len(cells) == 9472
+    with Path(__file__).with_name("control_placement.csv").open(encoding="ascii", newline="") as f:
+        for item in csv.DictReader(f):
+            name = item["instance"]
+            col, row = int(item["column"]), int(item["row"])
+            assert name not in cells and 0 <= col < 96 and 0 <= row < 80
+            bins[col // 4, row // 5] += 1
+            x = 32 + 428 * (col // 24) + 16 * (col % 24)
+            y = 14 + 174 * (row // 20) + 3.78 * free_rows[row % 20]
+            assert 3 < x < 1705 and 4 < y < 702
+            cells[name] = {"location": [x, round(y, 3)], "orientation": "N"}
+    assert max(bins.values()) <= 8
+    assert len(cells) == len({tuple(c["location"]) for c in cells.values()}) == 10349
+    return cells
