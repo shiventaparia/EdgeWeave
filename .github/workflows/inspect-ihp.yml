@@ -48,6 +48,14 @@ jobs:
             fi
             python3 - "$RUNNER_TEMP/gds.log" <<'PY'
           import collections, re, sys
+          with open(sys.argv[1], errors="replace") as source:
+              lines = [l[29:].strip() for l in source]
+          for i,line in enumerate(lines):
+              if re.search(r"GRT-0096|DRT-0199|##\[error\]|timed out|timeout-minutes|exceeded the maximum|[Cc]ancel(l)?ed|Number of violations =|─{4,} (Global Routing|Detailed Routing|Static Timing Analysis)",line):
+                  print("event",ascii(line[:170]).replace("::",": "))
+                  if "GRT-0096" in line or "violations = 1551" in line:
+                      for detail in lines[i+1:i+21]:
+                          print("detail",ascii(detail[:180]).replace("::",": "))
           recent = collections.deque(maxlen=24)
           tail = collections.deque(maxlen=10)
           stamp = None
