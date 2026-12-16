@@ -1,4 +1,4 @@
-name: Store cut-point proof
+name: Store and fetch-address proof
 on:
   workflow_dispatch:
   push:
