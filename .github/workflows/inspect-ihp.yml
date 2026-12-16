@@ -134,6 +134,8 @@ jobs:
                       print("regions",path,path.stat().st_size)
                       if path.suffix in (".rpt",".txt"):
                           print(ascii(path.read_text(errors="replace")[:450]))
+              ties = {}
+              endpoints = collections.defaultdict(list)
               families = collections.defaultdict(lambda:[0,0,0,0])
               cuts = [collections.Counter() for i in range(17)]
               totals = collections.defaultdict(lambda:[0,0,0])
@@ -153,6 +155,12 @@ jobs:
                           if name.endswith(tags):
                               cat=name.split(".")[-1]+"/"+pin
                               break
+                  if cat=="data_i/RESET_B":
+                      ff = next(n for n,p in pins if p=="RESET_B")
+                      other = [n for n,p in pins if n!=ff]
+                      ties[ff] = other
+                  if cat in ("pick_i/S0","read_i/X","gate_i/GATE"):
+                      endpoints[cat].append(pins[:4])
                   x,y=span(pts)
                   key=cat
                   if cat=="logic":
@@ -163,6 +171,9 @@ jobs:
                       if min(q[0] for q in pts)<100*(i+1)<max(q[0] for q in pts):
                           cut[key]+=1
                   a=totals[cat]; x,y=span(pts); a[0]+=1; a[1]+=round(x); a[2]+=round(y)
+              print("Tie sample",list(ties.items())[:3],list(ties.items())[-2:])
+              print("Ties",len(ties),collections.Counter(pos[n][0] for v in ties.values() for n in v if n in pos))
+              print("Other endpoints",{k:v[:2] for k,v in endpoints.items()})
               print("top spans",sorted(families.items(),key=lambda v:-v[1][1])[:22])
               print("cuts",[sum(c.values()) for c in cuts])
               print("peak",max(cuts,key=lambda c:sum(c.values())).most_common(10))
