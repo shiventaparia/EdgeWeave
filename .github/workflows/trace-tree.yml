@@ -29,8 +29,7 @@ jobs:
           github-token: ${{ github.token }}
       - name: Classify extracted checks
         run: |
-          sed 's/        assert all(r\[2\].*/        print("UNMAPPED",[r for r in rows if "?" in r][:5])/' asic/audit_electrical.py > "$RUNNER_TEMP/audit.py"
-          python3 "$RUNNER_TEMP/audit.py" logs/runs/wokwi
+          python3 asic/audit_electrical.py logs/runs/wokwi
       - name: Check routed netlist against its matching source
         run: |
           cd "$RUNNER_TEMP"
@@ -94,3 +93,21 @@ jobs:
           PY
           iverilog -B "$base" -g2012 -s probe -o probe "$RUNNER_TEMP/design.v" probe.v
           vvp -M "$base" probe
+          # Counterfactual only. No edits to the archived file or to the official test.
+          python3 - <<'PY'
+          from pathlib import Path
+          import os,re
+          path=Path(os.environ['RUNNER_TEMP'])/'design.v'
+          v=path.read_text()
+          for bit in range(9):
+              match=re.search(r'sg13cmos5l_dfrbpq_1 _'+str(5032+bit)+r'_\s*\([^;]+;',v)
+              cell=match[0]
+              assert f'core.pc[{bit}]' in cell
+              d=re.search(r'\.D\((\w+)\)',cell)[1]
+              print("D cone",bit,[" ".join(c.split()) for c in re.findall(r'sg13cmos5l_\w+\s+[^;]+;',v) if re.search(r'\.(X|Y)\('+d+r'\)',c)][:1])
+              v=v.replace(cell,cell.replace('.D('+d+')','.D(rst_n && ena && '+d+')'))
+          (path.parent/'pc_reset.v').write_text(v)
+          PY
+          iverilog -B "$base" -g2012 -s probe -o reset "$RUNNER_TEMP/pc_reset.v" probe.v
+          vvp -M "$base" reset | grep -E '^ADDR|^TRACE 9'
+          python3 verify.py --demo --netlist "$RUNNER_TEMP/pc_reset.v"
