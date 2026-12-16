@@ -23,20 +23,11 @@ jobs:
         with:
           name: mapped-def
           path: mapped
-          run-id: 49777715912
+          run-id: 49854240396
           github-token: ${{ github.token }}
-      - name: Identify last available mapping step
+      - name: Recompute tie and control locations and read regression evidence
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          du -ah mapped | tail -35
-          gh api repos/shiventaparia/EdgeWeave/actions/jobs/153352585960/logs > "$RUNNER_TEMP/steps.log" || true
-          grep -E 'PASS |ERROR|WARN.*not found|Step [0-9]|Executing|Running .*OpenROAD|Routing|\[INFO (GPL|RSZ|CTS|DPL)' "$RUNNER_TEMP/steps.log" | cut -c1-200 | tail -25
-          tail -40 "$RUNNER_TEMP/steps.log" | cut -c1-180
-          if ! find mapped -name '*resizertimingpostcts*' | grep -q .; then
-            last=$(find mapped -name '*.def' | sort | tail -1)
-            echo "Partial mapping $last"
-            mkdir -p mapped/99-resizertimingpostcts-proxy
-            cp "$last" mapped/99-resizertimingpostcts-proxy/partial.def
-          fi
           python3 asic/remap_store.py mapped
+          gh api --allow-escape-sequences repos/shiventaparia/EdgeWeave/actions/jobs/153643416820/logs | grep -E 'PASS (wrapper|IHP|board)' | cut -c1-156 || true
