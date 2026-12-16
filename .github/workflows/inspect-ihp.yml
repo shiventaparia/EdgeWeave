@@ -227,7 +227,9 @@ jobs:
               print("Candidates",len(root),len(expanded),sorted(root)[:4],sorted(root)[-4:])
               xs = [32+428*b+16*i for b in range(4) for i in range(24)]
               ys = [round(14+174*b+i*3.78,3) for b in range(4) for i in (0,2,6,8,9,10,12,16,26,28,29,30,32,36,38,39,40,41,42,43)]
-              def search(allowed):
+              def search(allowed, limit=20):
+                  bins = collections.Counter()
+                  block = lambda x,y: (xs.index(x)//4, ys.index(y)//5)
                   xy = dict(base)
                   taken = set()
                   plan = {}
@@ -244,17 +246,26 @@ jobs:
                           x,y=xy[n]
                           orig=cost(0,x)+0.7*cost(1,y)
                           options=[(cx+0.7*cy,dx+dy,u,v) for cx,dx,u in best(0,xs) for cy,dy,v in best(1,ys)
-                                   if (u,v) not in taken]
+                                   if (u,v) not in taken and bins[block(u,v)] < limit]
                           if not options: continue
                           score,_,u,v=min(options)
                           if orig-score < (12 if n in plan else 55): continue
-                          if n in plan: taken.remove(plan[n])
+                          if n in plan:
+                              taken.remove(plan[n])
+                              bins[block(*plan[n])]-=1
+                          bins[block(u,v)]+=1
                           plan[n]=xy[n]=(u,v)
                           taken.add((u,v))
                   print("Placement estimate",len(plan),measure(xy))
                   return plan
               search(root)
-              plan = search(expanded)
+              search(expanded)
+              plan = search(expanded,8)
+              print("Pre-CTS check on the same graph")
+              xy = {n:seeded.get(n,pos[n])[1:] for n in pos}
+              print("Estimate before",measure(xy))
+              xy.update(plan)
+              print("Estimate after",measure(xy))
               for n,(x,y) in sorted(plan.items()):
                   print("seed",n,xs.index(x),ys.index(y))
           for d in sorted(Path(".").glob("[0-9]*-*")):
