@@ -42,6 +42,8 @@ for old, new in [('"PL_TARGET_DENSITY_PCT": 60', '"PL_TARGET_DENSITY_PCT": 42'),
                   '  "CTS_APPLY_NDR": "root_only",\n'
                   # Match the library fanout limit during electrical repair.
                   '  "MAX_FANOUT_CONSTRAINT": 8,\n'
+                  # Check and resize the remaining long control paths using global RC.
+                  '  "RUN_POST_GRT_DESIGN_REPAIR": true,\n'
                   # Reserve local escape tracks for detailed routing on M2/M3.
                   '  "GRT_LAYER_ADJUSTMENTS": [0.30, 0.40, 0.30, 0.20]')]:
     if settings.count(old) != 1:
@@ -50,9 +52,9 @@ for old, new in [('"PL_TARGET_DENSITY_PCT": 60', '"PL_TARGET_DENSITY_PCT": 42'),
 import json
 from placement import locations, place_reset_ties, place_controls
 settings = settings.replace('"PL_TARGET_DENSITY_PCT": 42',
-                            '"MANUAL_GLOBAL_PLACEMENTS": ' + json.dumps(place_controls(place_reset_ties(locations()))) +
+                            '"MANUAL_GLOBAL_PLACEMENTS": ' + json.dumps(locations()) +
                             ',\n  "PL_TARGET_DENSITY_PCT": 42')
-assert len(json.loads(settings)["MANUAL_GLOBAL_PLACEMENTS"]) == 11352
+assert len(json.loads(settings)["MANUAL_GLOBAL_PLACEMENTS"]) == 10948
 config.write_text(settings)
 for p in [target/"test"/"tb.v",target/"test"/"Makefile"]:
     t=p.read_text().replace("tt_um_example user_project","tt_um_edgeweave user_project")
