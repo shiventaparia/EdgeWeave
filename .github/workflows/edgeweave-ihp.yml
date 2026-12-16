@@ -1,17 +1,17 @@
-name: EdgeWeave IHP layout and checks
+name: Isolated IHP electrical comparison
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: ['experiment/electrical-closure-65bade4']
     paths: ['.github/workflows/edgeweave-ihp.yml']
 permissions:
   contents: read
 concurrency:
-  group: edgeweave-ihp
+  group: isolated-edgeweave-electrical
   cancel-in-progress: false
 jobs:
   gds:
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/electrical-closure-65bade4'
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     steps:
@@ -36,6 +36,7 @@ jobs:
           python3 - <<'PY'
           import json, pathlib
           cfg = json.loads(pathlib.Path("src/config.json").read_text())
+          assert cfg["RUN_POST_GRT_DESIGN_REPAIR"] is True
           assert cfg["CLOCK_PERIOD"] == 83.33 and not cfg["GRT_ALLOW_CONGESTION"]
           assert cfg["GRT_LAYER_ADJUSTMENTS"] == [0.30, 0.40, 0.30, 0.20]
           assert cfg["CTS_APPLY_NDR"] == "root_only"
@@ -103,7 +104,7 @@ jobs:
           fi
   precheck:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/electrical-closure-65bade4'
     runs-on: ubuntu-26.04
     timeout-minutes: 180
     steps:
@@ -112,7 +113,7 @@ jobs:
           tools-ref: a329b99ef7e38e8c7953c06e2a02fb94bf67dbdd
   gl_test:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/electrical-closure-65bade4'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -135,3 +136,59 @@ jobs:
           cp tt-template/test/{Makefile,tb.v,test.py,requirements.txt} test/
           sha256sum src/*.v
       - uses: TinyTapeout/tt-gds-action/gl_test@715292c32fb10dbb8efe8e4378e66828e6977c05
+  electrical:
+    needs: gds
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/electrical-closure-65bade4'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: GDS_logs
+          path: comparison
+      - name: Confirm repair and audit extracted timing and electrical loads
+        run: |
+          ls -d comparison/runs/wokwi/*-openroad-repairdesignpostgrt
+          python3 asic/audit_electrical.py comparison/runs/wokwi
+  routed_pins:
+    needs: gds
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/electrical-closure-65bade4'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: tt_submission
+          path: layout
+      - name: Check routed netlist against its matching source
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://github.com/TinyTapeout/iverilog/releases/download/v13.0/iverilog_13.0-1_amd64.deb -o "$RUNNER_TEMP/iv.deb"
+          dpkg-deb -x "$RUNNER_TEMP/iv.deb" "$RUNNER_TEMP/iv"
+          export PATH="$RUNNER_TEMP/iv/usr/bin:$PATH"
+          base=$(dirname "$(find "$RUNNER_TEMP/iv" -name ivl -type f -print -quit)")
+          test -x "$base/ivl"
+          export IVL_BASE="$base"
+          for kind in udp stdcell; do
+            curl -fsSL "https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/e73adb4045731ddec21634146d536380057f6a26/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog/sg13cmos5l_$kind.v" -o "$kind.v"
+          done
+          sha256sum -c <<'SUMS'
+          5491a3edf7468792b5222e7abe057e0583a407c01b2086d4fd44a55b6cf88055  udp.v
+          485945f1b167daa68354548f46c95bdbff7d931516fc5b4edd47f2e2cd555735  stdcell.v
+          SUMS
+          cd "$GITHUB_WORKSPACE"
+          test "$(jq -r .commit layout/tt_submission/commit_id.json)" = "$GITHUB_SHA"
+          test "$(jq -r .workflow_url layout/tt_submission/commit_id.json)" = "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          sha256sum layout/tt_submission/tt_um_edgeweave.{gds,v}
+          printf '\x60define FUNCTIONAL\n\x60define SIM\n' > "$RUNNER_TEMP/design.v"
+          for src in "$RUNNER_TEMP/udp.v" "$RUNNER_TEMP/stdcell.v" layout/tt_submission/tt_um_edgeweave.v; do
+            cat "$src" >> "$RUNNER_TEMP/design.v"
+            echo >> "$RUNNER_TEMP/design.v"
+          done
+          python3 verify.py --demo --netlist "$RUNNER_TEMP/design.v"
