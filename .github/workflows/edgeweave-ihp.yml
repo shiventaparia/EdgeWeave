@@ -41,7 +41,13 @@ jobs:
           assert cfg["CTS_APPLY_NDR"] == "root_only"
           assert cfg["RSZ_DONT_TOUCH_RX"] == "^core[.]payload"
           seeds = cfg["MANUAL_GLOBAL_PLACEMENTS"]
-          assert len(seeds) == len({tuple(p["location"]) for p in seeds.values()}) == 9088
+          assert len(seeds) == len({tuple(p["location"]) for p in seeds.values()}) == 9472
+          regs = sorted(k for k in seeds if k.endswith(".data_i"))
+          assert len(regs) == 384
+          for index, reg in enumerate(regs, start=1131):
+              x, y = seeds[reg]["location"]
+              tx, ty = seeds[f"{reg}_{index}"]["location"]
+              assert x == tx and abs(ty - y - 11.34) < 0.001
           assert sum(n.endswith(".load_i") for n in seeds) == 384
           assert "begin : banks" in pathlib.Path("src/edgeweave.v").read_text()
           for stage in ("PL", "GRT"):
