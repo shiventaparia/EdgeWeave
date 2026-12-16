@@ -12,7 +12,7 @@ The workflow uses the prepared core with EDGEWEAVE_IHP defined, targets 42% plac
 
 Each of 16 banks now stages its own 24-bit word. Each staged bit feeds 16 latches instead of 256. The input bus drives the bank registers, and only the addressed bank captures an APPEND. The write phase, capacity and external interface are unchanged. This spends 360 additional flip-flops to give placement more local connections.
 
-The global router reserves 20% on Metal2 and Metal4 and 2% on Metal3. Metal1 stays outside the signal routing range. Clock tree extra spacing is restricted to root nets. These are planning settings. The build still requires no global overflow and leaves detailed routing, foundry spacing rules, timing checks and precheck enabled.
+The global router reserves 40% on Metal2, 30% on Metal3 and 20% on Metal4. [Build seven](../BUILD_HISTORY.md#7-why-reserve-more-routing-tracks) passed global routing but timed out resolving detailed shorts and spacing violations. The extra reserve on Metal2 and Metal3 tests whether less crowded routing guides help. Metal1 stays outside the signal routing range. Clock tree extra spacing is restricted to root nets. These are planning settings. The build still requires no global overflow and leaves detailed routing, foundry spacing rules, timing checks and precheck enabled.
 
 ## Placing the read trees with the storage
 
