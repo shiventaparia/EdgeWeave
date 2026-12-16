@@ -1,0 +1,24 @@
+name: Compare extracted electrical reports
+on:
+  push:
+    branches: ['experiment/electrical-closure-65bade4']
+    paths: ['.github/workflows/electrical-audit.yml', 'asic/audit_electrical.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: GDS_logs
+          path: baseline
+          run-id: 49723182697
+          github-token: ${{ github.token }}
+      - run: python3 asic/audit_electrical.py baseline/runs/wokwi
