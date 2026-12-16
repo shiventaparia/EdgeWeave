@@ -1,0 +1,32 @@
+name: Store cut-point proof
+on:
+  workflow_dispatch:
+  push:
+    branches: ['experiment/store-trees-65bade4']
+    paths: ['.github/workflows/store-proof.yml']
+permissions:
+  contents: read
+concurrency:
+  group: store-proof
+  cancel-in-progress: false
+jobs:
+  prove:
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/store-trees-65bade4'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: 65bade4c2d44f172ef5e872c829d83af14af1af5
+          path: original
+          persist-credentials: false
+      - name: Prove arbitrary-state data and control equivalence
+        run: |
+          cmp original/rtl/tt_um_edgeweave.v rtl/tt_um_edgeweave.v
+          python3 asic/store_miter.py original/rtl/edgeweave.v > "$RUNNER_TEMP/proof.v"
+          pip install yowasp-yosys
+          yowasp-yosys -p "read_verilog -sv $RUNNER_TEMP/proof.v; prep -top proof -flatten; check -assert; sat -verify -prove mismatch 0" > "$RUNNER_TEMP/proof.log" || { tail -30 "$RUNNER_TEMP/proof.log"; exit 1; }
+          tail -16 "$RUNNER_TEMP/proof.log"
