@@ -13,6 +13,24 @@ Each staging register now drives its feedback selector and two local eight-latch
 * [Step 35 inspection](https://github.com/shiventaparia/EdgeWeave/actions/runs/49786031465/job/153381209436) used the last saved CTS graph as a substitute for the missing post-repair snapshot. All 10,864 requested cells were present. All 384 staging outputs drove three loads, 768 branches drove eight each, 640 address and 64 enable drivers drove six each, and 208 address and 96 data drivers drove four each. These counts exclude later diode insertion.
 * The new reset tie sequence starts at 190. All 384 pairings were checked. The grid search selected 104 controls, reducing estimated peak crossings from 640 to 628 on the same graph. The final candidate seeds 11,352 distinct sites. Neither this estimate nor the pre-route fanout counts establish electrical closure.
 
+### Why 22d9cb9 was rejected
+
+[Layout and regression](https://github.com/shiventaparia/EdgeWeave/actions/runs/49786502168) passed. The official reset/reload simulation failed at 9,450 ns on an unknown output enable. The independent pin comparison timed out. Do not use artifact 17025781843 for hardware. Router DRC, Magic DRC and LVS counted zero errors. OpenROAD found two Metal3 antenna violations on incoming bits 8 and 21.
+
+The original audit stopped when it encountered top-level port names. [Reanalysis of GDS_logs 17024906815](https://github.com/shiventaparia/EdgeWeave/actions/runs/49853296828/job/153618239282) maps those ports to DEF PIN entries. All three corners had zero TNS and zero worst setup slack at 83.33 ns. There is no positive setup margin.
+
+| Corner | Hold WS (ns) | Fanout nets | Capacitance nets | Slew pins / nets |
+| --- | ---: | ---: | ---: | ---: |
+| Fast | +0.1214 | 31 | 18 | 0 / 0 |
+| Typical | +0.3151 | 31 | 18 | 5 / 1 |
+| Slow | +0.6646 | 31 | 18 | 33 / 10 |
+
+The first instruction 0x100101 reached memory intact. [The selector trace](https://github.com/shiventaparia/EdgeWeave/actions/runs/49853047425) showed PC bits 0 and 8 remained unknown during reset. In a temporary simulation copy only, qualifying the nine PC register inputs with synchronous reset restored the drive and all 22,218 I²C cycles. This experiment did not change the archived design or reverse the official failure.
+
+### Explicit fetch reset and regional distribution
+
+[The updated SAT proof](https://github.com/shiventaparia/EdgeWeave/actions/runs/49853963585) checked both the store and every next PC bit against the original controller. The candidate uses a reset mux before each PC register and divides the long data and address nets into regional paths. [The mapping diagnostic](https://github.com/shiventaparia/EdgeWeave/actions/runs/49854240396) checks the prepared controller and CTS netlist before another layout.
+
 ## Build ten results
 
 [Run 49723182697](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697) built [65bade4](https://github.com/shiventaparia/EdgeWeave/commit/65bade4). The interface remains eight pins and a 256 x 24-bit program store. The ASIC uses 16 banks in an 8x4 Tiny Tapeout footprint at 12 MHz. The FPGA uses the original synchronous array.
