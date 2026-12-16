@@ -15,7 +15,7 @@ Build ten places 877 control cells and buffers near their connected logic, bring
 | [Extracted timing](#extracted-timing-and-electrical-checks) | Setup and hold met in all three corners. Electrical violations remain. |
 | [Tiny Tapeout precheck](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/job/153213739120) | Running |
 | [Official gate-level smoke test](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/job/153213739122) | Passed reset and reload, 1/1 tests. |
-| [Routed pin comparison](VERIFICATION_PLAN.md#post-layout-tests) | Depends on successful completion of the official workflow |
+| [Routed pin comparison](https://github.com/shiventaparia/EdgeWeave/actions/runs/49740837347/job/153228869034) | Passed 22,218 I2C cycles and the simulated UART, timeout, SPI and fault recovery scenarios. |
 
 Global routing finished with zero overflow. Detailed routing reported 721, 60, 41 and then zero violations. Final routed wire length was 1,573,607 micrometres. The only disconnected port was the unused input `ui_in[7]`. There were no critical disconnections. KLayout DRC was not reported in the GDS job. The Tiny Tapeout precheck is tracked separately.
 
@@ -33,7 +33,7 @@ The setup report shows time borrowing at latch inputs. Zero slack meets the targ
 
 ### Artifact identity
 
-The [layout package](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/artifacts/16969119685) records source `65bade4c2d44f172ef5e872c829d83af14af1af5` in `commit_id.json`. The official [gate test results](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/artifacts/16970287070) used this package. Its name, `tt_submission`, is an artifact label. No competition entry was submitted.
+The [layout package](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/artifacts/16969119685) records source `65bade4c2d44f172ef5e872c829d83af14af1af5` in `commit_id.json`. The official [gate test results](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/artifacts/16970287070) used this package. The [routed pin test](VERIFICATION_PLAN.md#post-layout-tests) independently verified the run ID, source SHA and routed netlist hash. It ran functional models without delay annotation. The artifact name is `tt_submission`. No competition entry was submitted.
 
 | File | SHA-256 |
 | --- | --- |
