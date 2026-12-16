@@ -57,10 +57,10 @@ def place_reset_ties(cells):
     """Pair the post-GPL tie-high cells with the staging registers they serve."""
     # Repair precedes manual placement. This numbering is specific to the
     # pinned synthesis and repair flow. Verify against its DEF after changes.
-    # See the pre-seed audit in GitHub Actions run 49786031465.
+    # See the pre-seed audit in GitHub Actions run 49863012044.
     regs = sorted(n for n in cells if n.endswith(".data_i"))
     assert len(regs) == 384
-    for index, reg in enumerate(regs, start=190):
+    for index, reg in enumerate(regs, start=204):
         x, y = cells[reg]["location"]
         # Row 22 is free between the first two words of group two.
         name = f"{reg}_{index}"
@@ -91,5 +91,5 @@ def place_controls(cells):
             assert 3 < x < 1705 and 4 < y < 702
             cells[name] = {"location": [x, round(y, 3)], "orientation": "N"}
     assert max(bins.values()) <= 8
-    assert len(cells) == len({tuple(c["location"]) for c in cells.values()}) == 11352
+    assert len(cells) == len({tuple(c["location"]) for c in cells.values()}) == 11414
     return cells
