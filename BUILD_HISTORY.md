@@ -4,13 +4,13 @@
 
 ## Current experiment
 
-[Run 49688506782](https://github.com/shiventaparia/EdgeWeave/actions/runs/49688506782) tests [7fa3139](https://github.com/shiventaparia/EdgeWeave/commit/7fa3139). The interface remains eight pins and a 256 x 24-bit program store. The ASIC uses 16 banks in an 8x4 Tiny Tapeout footprint at 12 MHz. The FPGA uses the original synchronous array.
+[Run 49706462849](https://github.com/shiventaparia/EdgeWeave/actions/runs/49706462849) tests [7049403](https://github.com/shiventaparia/EdgeWeave/commit/7049403). The interface remains eight pins and a 256 x 24-bit program store. The ASIC uses 16 banks in an 8x4 Tiny Tapeout footprint at 12 MHz. The FPGA uses the original synchronous array.
 
-Build eight increases the global router's reserve from 20% to 40% on Metal2 and from 2% to 30% on Metal3. Metal4 remains at 20%. This leaves more room for detailed connections around pins and vias, at the risk of renewed global congestion. The RTL, 9,088 placement seeds, bank protection, clock and physical checks are unchanged. The prepared IHP wrapper must also pass a pin comparison with the reference before the layout action starts.
+Build nine places 384 constant-high cells in the same columns as their staging registers. Each starting point is three rows (11.34 micrometres) from its register. The goal is to shorten reset connections that crossed the array after the registers moved. The total is now 9,472 starting locations. The RTL, clock, routing reserves and signoff checks match build eight. Legalization and routing determine the actual distances.
 
 | Required result | Latest verified evidence |
 | --- | --- |
-| [Prepared wrapper comparison](https://github.com/shiventaparia/EdgeWeave/actions/runs/49688506782/job/153055938907) | Passed before layout |
+| [Prepared wrapper comparison](https://github.com/shiventaparia/EdgeWeave/actions/runs/49706462849/job/153116192560) | Passed before layout |
 | GDS and physical checks | Awaiting layout result |
 | Final setup and hold | Awaiting extracted timing at 83.33 ns |
 | Tiny Tapeout precheck | Depends on GDS |
@@ -30,8 +30,9 @@ A green inspection job means the diagnostic script ran. Only the layout workflow
 | [Placed read trees](https://github.com/shiventaparia/EdgeWeave/actions/runs/49592967672) `29379e5` | Global routing | 240,280 / 350,303 | 1,577 | Local Metal3 congestion |
 | [Placed write selectors](https://github.com/shiventaparia/EdgeWeave/actions/runs/49607708701) `78ec877` | Global routing | 264,140 / 373,865 | 6,609 | Congestion increased |
 | [Preserved bank signals](https://github.com/shiventaparia/EdgeWeave/actions/runs/49613906670) `23819e0` | Detailed routing | 186,344 / 373,865 | 0 | 345-minute action timeout |
+| [Extra routing reserves](https://github.com/shiventaparia/EdgeWeave/actions/runs/49688506782) `7fa3139` | Global routing | 181,666 / 261,030 | 4,531 | GRT-0116 |
 
-Overflow counts excess demand on individual routing edges across layers. A layer can have spare capacity overall and still be full in a particular corridor. The first build allowed global overflow, so reaching detailed routing did not mean its global routing passed. None of these seven runs produced final signoff timing, a precheck pass or a gate-level result.
+Overflow counts excess demand on individual routing edges across layers. A layer can have spare capacity overall and still be full in a particular corridor. The first build allowed global overflow, so reaching detailed routing did not mean its global routing passed. None of these eight runs produced final signoff timing, a precheck pass or a gate-level result.
 
 ### 1. Why change the store?
 
@@ -72,6 +73,14 @@ Protecting the 384 bank signals during repair brought global overflow down to ze
 
 The [official job](https://github.com/shiventaparia/EdgeWeave/actions/runs/49613906670/job/152790421873) timed out during iteration 44. Its live log had stopped updating during clock tree synthesis, so only the completed log showed the final stage. The timeout left no GDS artifact or extracted setup and hold results. GitHub skipped precheck and the gate-level smoke test. The routed comparison had no netlist to test. These counts describe an unfinished route.
 
+### 8. Why move the reset ties?
+
+Build eight increased Metal2 and Metal3 reserves to 40% and 30%. [Step 39](https://github.com/shiventaparia/EdgeWeave/actions/runs/49688233353/job/153114579897) stopped with GRT-0116. Metal2, Metal3 and Metal4 had 10, 4,512 and 9 overflow units respectively. Build seven reached detailed routing with zero global overflow. Build eight never reached that stage, so these results cannot show whether the extra reserves would have reduced detailed shorts.
+
+[Post-clock-tree measurements](https://github.com/shiventaparia/EdgeWeave/actions/runs/49706076420/job/153114933710) showed that all 384 bank data nets stayed intact. Their combined horizontal span was only 1,249 micrometres. The same registers' reset inputs had a combined horizontal span of 184,302 micrometres. Of the 384 reset connections, 214 spanned over 400 micrometres each. These are bounding-box estimates from cell origins. They identify long connections without attributing specific violations to them.
+
+The [placement audit](https://github.com/shiventaparia/EdgeWeave/actions/runs/49706268072/job/153115569526) matched all 384 register-to-tie pairs and verified each generated name before manual placement. The name suffixes depend on the pinned synthesis and repair steps. Repeat the audit after changing the netlist or tools.
+
 ### Intermediate timing
 
 | Revision | Intermediate setup slack (ns) | Intermediate hold slack (ns) |
@@ -80,5 +89,6 @@ The [official job](https://github.com/shiventaparia/EdgeWeave/actions/runs/49613
 | `fae9cd5` | 0 | +0.283325 |
 | `29379e5` | 0 | +0.289703 |
 | `78ec877` | 0 | +0.286430 |
+| `7fa3139` | 0 | +0.282844 |
 
 These are intermediate static timing reports before global routing. For each new run, record the commit, last completed step, overflow by layer, final extracted setup and hold if available, and separate precheck and gate-level outcomes. Archived logs may expire.
