@@ -1,0 +1,42 @@
+name: Measure store connectivity
+on:
+  workflow_dispatch:
+  push:
+    branches: ['experiment/store-trees-65bade4']
+    paths: ['.github/workflows/read-store-map.yml']
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: store-measure
+  cancel-in-progress: false
+jobs:
+  measure:
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/store-trees-65bade4'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: mapped-def
+          path: mapped
+          run-id: 49777715912
+          github-token: ${{ github.token }}
+      - name: Identify last available mapping step
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          du -ah mapped | tail -35
+          gh api repos/shiventaparia/EdgeWeave/actions/jobs/153352585960/logs > "$RUNNER_TEMP/steps.log" || true
+          grep -E 'PASS |ERROR|WARN.*not found|Step [0-9]|Executing|Running .*OpenROAD|Routing|\[INFO (GPL|RSZ|CTS|DPL)' "$RUNNER_TEMP/steps.log" | cut -c1-200 | tail -25
+          tail -40 "$RUNNER_TEMP/steps.log" | cut -c1-180
+          if ! find mapped -name '*resizertimingpostcts*' | grep -q .; then
+            last=$(find mapped -name '*.def' | sort | tail -1)
+            echo "Partial mapping $last"
+            mkdir -p mapped/99-resizertimingpostcts-proxy
+            cp "$last" mapped/99-resizertimingpostcts-proxy/partial.def
+          fi
+          python3 asic/remap_store.py mapped
