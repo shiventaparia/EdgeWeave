@@ -18,7 +18,7 @@ The global router reserves 40% on Metal2, 30% on Metal3 and 20% on Metal4. [Buil
 
 [Banking alone](https://github.com/shiventaparia/EdgeWeave/actions/runs/49581113800) increased Metal3 demand to 417,155 against 350,303 available. [Post-CTS placement](https://github.com/shiventaparia/EdgeWeave/actions/runs/49591880631) showed a median horizontal span of 1,147 micrometres per 24-bit word. The bits in one word shared a clock gate but extended across most of the die.
 
-The IHP implementation now uses explicit four-input selectors. Within each bank, four groups of four words feed a final selector per bit. The bottom four PC bits select the word and the upper bits select the bank. The [placement generator](placement.py) now gives LibreLane 9,472 starting positions in a four-by-four grid. Each word starts with a 368 micrometre span between its outer latch origins. These are initial positions, not measurements after legalization or routing. The standard detailed placer, clock tree, global router and detailed router still run.
+The IHP implementation now uses explicit four-input selectors. Within each bank, four groups of four words feed a final selector per bit. The bottom four PC bits select the word and the upper bits select the bank. The [placement generator](placement.py) now gives LibreLane 10,349 starting positions in a four-by-four grid. Each word starts with a 368 micrometre span between its outer latch origins. These are initial positions, not measurements after legalization or routing. The standard detailed placer, clock tree, global router and detailed router still run.
 
 ## Placing the write feedback
 
@@ -29,6 +29,12 @@ The write-selector run increased overflow to 6,609. [Comparing input drivers](..
 ## Keeping reset ties with the registers
 
 The IHP staging registers use an inactive, constant-high reset. OpenROAD creates one tie cell per reset input during repair. Manual placement then moves the registers. [Build eight measurements](../BUILD_HISTORY.md#8-why-move-the-reset-ties) showed that the tie cells could remain hundreds of micrometres away. Build nine adds these 384 cells to the placement map, in the same column as each register. The workflow checks unique locations and every starting offset. The names depend on repair order and must be checked against the DEF when synthesis changes.
+
+## Control placement
+
+[Build nine](../BUILD_HISTORY.md#9-what-still-crossed-the-array) reduced global overflow by 86.8% relative to build eight. It left 598 overflow units on the horizontal layer. The [placement input](control_placement.csv) for build ten selects 209 synthesized gates and 668 buffers or wire repair cells by instance name. Columns index the 96 bit lanes across four banks. Rows index the 80 unseeded row positions across four bank groups. Each four-column by five-row block accepts at most eight new seeds.
+
+The [diagnostic workflow](../.github/workflows/inspect-ihp.yml) can regenerate the placement while the GDS_logs artifact for run 49706462849 remains available. Select that run ID when dispatching the inspector. The final candidate's seed lines contain the instance, column and row. These names and locations depend on the pinned implementation. Recheck them against the pre-placement DEF when changing the netlist or tool versions. A valid coordinate list is only an input to the physical flow.
 
 ## Reproduce the functional comparison
 
