@@ -88,6 +88,22 @@ jobs:
             find "$RUNNER_TEMP/package" -type f -printf '%P\n' | head -60
             find "$RUNNER_TEMP/package" -type f \( -name '*.v' -o -name '*.gds' -o -name '*.gds.gz' \) -exec sha256sum {} +
           fi
+          if gh api "repos/shiventaparia/EdgeWeave/actions/runs/$RUN/artifacts" --jq '.artifacts[].name' | grep -Fxq precheck_reports; then
+            gh run download "$RUN" -R shiventaparia/EdgeWeave -n precheck_reports -D "$RUNNER_TEMP/precheck"
+            python3 - "$RUNNER_TEMP/precheck" <<'PY'
+          import sys
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root = Path(sys.argv[1])
+          for report in root.rglob("results.xml"):
+              cases = list(ET.parse(report).iter("testcase"))
+              print("Precheck cases",len(cases))
+              for case in cases:
+                  print("Precheck case",ascii(case.get("name")), [tag.tag for tag in case if tag.tag in ("failure","error","skipped")])
+          for report in root.rglob("drc*.xml"):
+              print("KLayout report",report.name,"items",sum(1 for _ in ET.parse(report).iter("item")))
+          PY
+          fi
           cd "$RUNNER_TEMP/metrics/runs/wokwi"
           python3 - <<'PY'
           import json, re
