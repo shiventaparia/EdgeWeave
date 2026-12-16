@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: EdgeWeave run ID (blank selects latest main build)
+        description: EdgeWeave run ID (blank selects the electrical comparison)
         required: false
         type: string
   push:
-    branches: [main]
+    branches: ['experiment/electrical-closure-65bade4']
     paths: ['.github/workflows/inspect-ihp.yml']
 permissions:
   actions: read
@@ -23,7 +23,7 @@ jobs:
           RUN: ${{ inputs.run_id }}
         run: |
           if [[ -z "$RUN" ]]; then
-            RUN=$(gh api 'repos/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml/runs?branch=main&per_page=1' --jq '.workflow_runs[0].id')
+            RUN=49745843026
           fi
           echo "Inspecting https://github.com/shiventaparia/EdgeWeave/actions/runs/$RUN"
           [[ "$RUN" =~ ^[0-9]+$ ]]
@@ -82,11 +82,106 @@ jobs:
             exit 0
           fi
           gh run download "$RUN" -R shiventaparia/EdgeWeave -n GDS_logs -D "$RUNNER_TEMP/metrics"
+          gh api "repos/shiventaparia/EdgeWeave/actions/runs/$RUN" --jq '[.id,.head_sha,.conclusion]'
+          if gh api "repos/shiventaparia/EdgeWeave/actions/runs/$RUN/artifacts" --jq '.artifacts[].name' | grep -Fxq tt_submission; then
+            gh run download "$RUN" -R shiventaparia/EdgeWeave -n tt_submission -D "$RUNNER_TEMP/package"
+            find "$RUNNER_TEMP/package" -type f -printf '%P\n' | head -60
+            find "$RUNNER_TEMP/package" -type f \( -name '*.v' -o -name '*.gds' -o -name '*.gds.gz' \) -exec sha256sum {} +
+          fi
+          if gh api "repos/shiventaparia/EdgeWeave/actions/runs/$RUN/artifacts" --jq '.artifacts[].name' | grep -Fxq precheck_reports; then
+            gh run download "$RUN" -R shiventaparia/EdgeWeave -n precheck_reports -D "$RUNNER_TEMP/precheck"
+            python3 - "$RUNNER_TEMP/precheck" <<'PY'
+          import sys
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root = Path(sys.argv[1])
+          for report in root.rglob("results.xml"):
+              cases = list(ET.parse(report).iter("testcase"))
+              print("Precheck cases",len(cases))
+              for case in cases:
+                  print("Precheck case",ascii(case.get("name")), [tag.tag for tag in case if tag.tag in ("failure","error","skipped")])
+          for report in root.rglob("drc*.xml"):
+              print("KLayout report",report.name,"items",sum(1 for _ in ET.parse(report).iter("item")))
+          PY
+          fi
           cd "$RUNNER_TEMP/metrics/runs/wokwi"
           python3 - <<'PY'
           import json, re
           from pathlib import Path
           import collections
+          for path in Path(".").glob("*-openroad-repairdesignpostgrt/*.log"):
+              print("Post-route repair",path)
+              for line in path.read_text(errors="replace").splitlines():
+                  if re.search(r"RSZ-|Inserted|resized|violations|Repaired",line,re.I):
+                      print("Repair",line[:150])
+          steps = sorted(Path(".").glob("[0-9]*-*"))
+          print("Physical steps", [d.name for d in steps if int(d.name.split("-")[0]) >= 39])
+          post = [d for d in steps if "stapostpnr" in d.name]
+          if post:
+              for d in post:
+                  print("Extracted STA",d)
+                  import os
+                  pkg = Path(os.environ["RUNNER_TEMP"])/"package"/"tt_submission"
+                  if pkg.exists():
+                      cfg=json.loads((pkg/"resolved.json").read_text())
+                      for key in ("CLOCK_PERIOD","CLOCK_PORT","CLOCK_NET","STA_CORNERS","SIGNOFF_SDC_FILE","CLOCK_UNCERTAINTY_CONSTRAINT","MAX_FANOUT_CONSTRAINT","MAX_TRANSITION_CONSTRAINT"):
+                          print("Target",key,cfg.get(key))
+                      print("Source revision", (pkg/"commit_id.json").read_text()[:350])
+                      for netlist in pkg.glob("*.v"):
+                          print("Enable net", [l.strip()[:145] for l in netlist.read_text().splitlines() if re.search(r"\bena\b",l)][:10])
+                  for table in Path(".").glob("48-*/full_disconnected_pins_table.txt"):
+                      print("Pin table",table.read_text()[:1800])
+                  for f in Path(".").glob("48-*/**/*rpt"):
+                      print("Connectivity",f,ascii(f.read_text()[:500]))
+                  for f in Path(".").glob("48-*/**/*"):
+                      if f.is_file() and f.stat().st_size<500000 and f.suffix in (".log",".txt",".json",".rpt"):
+                          print("Pins",f,ascii([l[:140] for l in f.read_text(errors="replace").splitlines() if "ena" in l or "disconnected pin" in l.lower()][:4]))
+                  for f in d.rglob("resolved.sdc"):
+                      print("Clock",f,[x[:170] for x in f.read_text().splitlines() if x.startswith(("create_clock","set_clock_uncertainty"))][:4])
+                  for f in sorted(d.rglob("checks.rpt")):
+                      rows = collections.defaultdict(list)
+                      section = "unclassified"
+                      for line in f.read_text().splitlines():
+                          if re.match(r"^(max_|min_|report_|Max |Min )",line.strip()):
+                              section = line.strip()[:65]
+                          if line.strip().lower().startswith(("max slew","max capacitance","max fanout")):
+                              section=line.strip()
+                          if "(VIOLATED)" in line:
+                              rows[section].append(line.strip())
+                      print("Check headers",f.parent.name,[l.strip()[:110] for l in f.read_text().splitlines() if re.search(r"fanout|[Cc]apacitance|[Ss]lew",l,re.I) and "(VIOLATED)" not in l][:14])
+                      for key,violations in rows.items():
+                          names=collections.Counter(re.sub(r'\d+','#',x.split()[0]) for x in violations)
+                          print("Violation group",f.parent.name,key,len(violations),violations[0][:140],names.most_common(4))
+                  for f in d.rglob("sta.log"):
+                      print("Read parasitics",f,[line[:160] for line in f.read_text(errors="replace").splitlines() if "spef" in line.lower()][:2])
+                  for f in sorted(d.rglob("*")):
+                      if f.is_file() and "slow_" in str(f) and f.suffix in (".rpt",".log"):
+                          lines=f.read_text(errors="replace").splitlines()
+                          bad = [l.strip() for l in lines if "VIOLATED" in l]
+                          if bad:
+                              print("Electrical",f,len(bad),bad[:4])
+                          if f.name in ("max.rpt","min.rpt","checks.rpt","report_checks.rpt"):
+                              print("Timing sample",f,[x for x in lines[:190] if re.search("Startpoint|Endpoint|clock .*edge|slack|time borrowed",x)][:10])
+                  for f in d.rglob("summary.rpt"):
+                      print(f, f.read_text(errors="replace")[:4600])
+                  for f in d.glob("*.log"):
+                      print("Parasitics",[line[:150] for line in f.read_text(errors="replace").splitlines() if "spef" in line.lower()][:10])
+                  for f in d.glob("*.sdc"):
+                      print("Constraints",[s[:180] for s in f.read_text().splitlines() if s.startswith(("create_clock","set_clock_uncertainty"))][:8])
+              states = sorted(Path(".").glob("[0-9]*-*/state_out.json"))
+              if states:
+                  print("Last state",states[-1])
+                  metrics=json.loads(states[-1].read_text()).get("metrics",{})
+                  for k,v in sorted(metrics.items()):
+                      if re.search(r"timing__(setup|hold)__(ws|tns|vio__count)|unconstrained|antenna|lvs|drc|short__|slew__|cap__|fanout__|wirelength|disconnected|clock__period",k,re.I):
+                          print("final",k,v)
+              for f in (Path("warning.log"), Path("error.log")):
+                  if f.exists(): print("Warnings",ascii(f.read_text(errors="replace")[-1200:]))
+              for d in steps:
+                  if "detailedrouting" in d.name or "globalrouting" in d.name:
+                      for f in d.glob("*.log"):
+                          print(d.name,[l[:150] for l in f.read_text(errors="replace").splitlines() if "DRT-0199" in l or re.search(r"^Total +[0-9]+ +[0-9]+ +[0-9.]+%",l)][-4:])
+              raise SystemExit(0)
           for d in sorted(Path(".").glob("*-openroad-cts")):
               for report in d.glob("*.log"):
                   t = report.read_text(errors="replace")
