@@ -50,16 +50,50 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
     end
   end
 
-  genvar bank, w, b, lane, group;
+  // Route copies only. No extra cycle or change to the write gate.
+  wire [23:0] local_data [0:2*BANKS-1];
+  localparam COLUMNS = BANKS < 4 ? BANKS : 4;
+  wire [23:0] write_col [0:COLUMNS-1];
+  wire [3:0] addr_col [0:COLUMNS-1];
+  genvar bank, w, b, lane, group, col, bitno, slice, sel, half;
   generate
+    for (col=0; col<COLUMNS; col=col+1) begin : columns
+      for (bitno=0; bitno<24; bitno=bitno+1) begin : inputs_i
+        (* keep *) sg13cmos5l_buf_4 bus_i(.A(incoming[bitno]), .X(write_col[col][bitno]));
+      end
+      for (sel=0; sel<4; sel=sel+1) begin : addr_i
+        (* keep *) sg13cmos5l_buf_4 pc_i(.A(pc[sel]), .X(addr_col[col][sel]));
+      end
+    end
     for (bank=0; bank<BANKS; bank=bank+1) begin : banks
       wire accept = append && (length >> BANK_BITS) == bank;
+      wire [3:0] local_accept;
+      wire [3:0] bank_pc;
+      wire [3:0] slice_pc [0:3];
+      wire [1:0] group_pc [0:15];
+      for (sel=0; sel<4; sel=sel+1) begin : roots
+        (* keep *) sg13cmos5l_buf_2 pc_i(.A(addr_col[bank%COLUMNS][sel]), .X(bank_pc[sel]));
+      end
+      for (slice=0; slice<4; slice=slice+1) begin : slices
+        (* keep *) sg13cmos5l_buf_2 enable_i(.A(accept), .X(local_accept[slice]));
+        for (sel=0; sel<4; sel=sel+1) begin : addr_i
+          (* keep *) sg13cmos5l_buf_2 pc_i(.A(bank_pc[sel]), .X(slice_pc[slice][sel]));
+        end
+        for (group=0; group<4; group=group+1) begin : rows
+          for (sel=0; sel<2; sel=sel+1) begin : addr_i
+            (* keep *) sg13cmos5l_buf_2 pc_i(.A(slice_pc[slice][sel]), .X(group_pc[4*slice+group][sel]));
+          end
+        end
+      end
       for (lane=0; lane<24; lane=lane+1) begin : lanes
+        for (half=0; half<2; half=half+1) begin : halves
+          (* keep *) sg13cmos5l_buf_2 drive_i(.A(payload[bank][lane]), .X(local_data[2*bank+half][lane]));
+        end
         wire [3:0] tap;
         // Place the feedback path beside its bank register in the IHP array.
         wire next_bit;
-        sg13cmos5l_mux2_1 load_i(.A0(payload[bank][lane]), .A1(incoming[lane]),
-                                  .S(accept), .X(next_bit));
+        sg13cmos5l_mux2_1 load_i(.A0(payload[bank][lane]), .A1(write_col[bank%COLUMNS][lane]),
+                                  .S(local_accept[lane/6]), .X(next_bit));
         sg13cmos5l_dfrbpq_1 data_i(.CLK(clk), .D(next_bit), .RESET_B(1'b1),
                                     .Q(payload[bank][lane]));
         // Keep each read tree with its four local groups of four rows.
@@ -67,10 +101,10 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
           localparam BASE = bank*16 + group*4;
           sg13cmos5l_mux4_1 pick_i(.A0(mem[BASE][lane]), .A1(mem[BASE+1][lane]),
                                    .A2(mem[BASE+2][lane]), .A3(mem[BASE+3][lane]),
-                                   .S0(pc[0]), .S1(pc[1]), .X(tap[group]));
+                                   .S0(group_pc[4*(lane/6)+group][0]), .S1(group_pc[4*(lane/6)+group][1]), .X(tap[group]));
         end
         sg13cmos5l_mux4_1 read_i(.A0(tap[0]), .A1(tap[1]), .A2(tap[2]), .A3(tap[3]),
-                                 .S0(pc[2]), .S1(pc[3]), .X(bank_read[bank][lane]));
+                                 .S0(slice_pc[lane/6][2]), .S1(slice_pc[lane/6][3]), .X(bank_read[bank][lane]));
       end
     end
     for (w=0; w<(1<<ADDR_BITS); w=w+1) begin : words
@@ -78,7 +112,7 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
       sg13cmos5l_lgcp_1 gate_i(.CLK(clk), .GATE(pending && row == w[ADDR_BITS-1:0]),
                                .GCLK(write_phase));
       for (b=0; b<24; b=b+1) begin : bits
-        sg13cmos5l_dlhq_1 bit_i(.GATE(write_phase), .D(payload[w >> BANK_BITS][b]), .Q(mem[w][b]));
+        sg13cmos5l_dlhq_1 bit_i(.GATE(write_phase), .D(local_data[w >> 3][b]), .Q(mem[w][b]));
       end
     end
   endgenerate
