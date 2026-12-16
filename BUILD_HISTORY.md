@@ -15,7 +15,7 @@ Each staging register now drives its feedback selector and two local eight-latch
 
 ### Why 22d9cb9 was rejected
 
-[Layout and regression](https://github.com/shiventaparia/EdgeWeave/actions/runs/49786502168) passed. The official reset/reload simulation failed at 9,450 ns on an unknown output enable. The independent pin comparison timed out. Do not use artifact 17025781843 for hardware. Router DRC, Magic DRC and LVS counted zero errors. OpenROAD found two Metal3 antenna violations on incoming bits 8 and 21.
+[Layout and regression](https://github.com/shiventaparia/EdgeWeave/actions/runs/49786502168) passed. The official reset/reload simulation failed at 9,450 ns on an unknown output enable. The independent pin comparison timed out. Do not use artifact 17025781843 for hardware. [Precheck](https://github.com/shiventaparia/EdgeWeave/actions/runs/49786502168/job/153643249047) passed all ten cases. Router DRC, Magic DRC and LVS counted zero errors. OpenROAD found two Metal3 antenna violations on incoming bits 8 and 21.
 
 The original audit stopped when it encountered top-level port names. [Reanalysis of GDS_logs 17024906815](https://github.com/shiventaparia/EdgeWeave/actions/runs/49853296828/job/153618239282) maps those ports to DEF PIN entries. All three corners had zero TNS and zero worst setup slack at 83.33 ns. There is no positive setup margin.
 
@@ -30,6 +30,8 @@ The first instruction 0x100101 reached memory intact. [The selector trace](https
 ### Explicit fetch reset and regional distribution
 
 [The updated SAT proof](https://github.com/shiventaparia/EdgeWeave/actions/runs/49853963585) checked both the store and every next PC bit against the original controller. The candidate uses a reset mux before each PC register and divides the long data and address nets into regional paths. [The mapping diagnostic](https://github.com/shiventaparia/EdgeWeave/actions/runs/49854240396) checks the prepared controller and CTS netlist before another layout.
+
+[The saved CTS inspection](https://github.com/shiventaparia/EdgeWeave/actions/runs/49863012044/job/153652607470) confirmed 22,218 matching I²C cycles for the mapped design, all staging fanouts at three, and 768 branches at eight. The 384 tie names start at suffix 204. The 82 additional control seeds reduce estimated peak crossings from 688 to 662. [Official run 13](https://github.com/shiventaparia/EdgeWeave/actions/runs/49863334045) uses 11,414 placements at commit bad68409eecebbecbf57694d3be2f0c62fd01f81.
 
 ## Build ten results
 
