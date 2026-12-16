@@ -139,7 +139,7 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
   always @* begin
     pc_next = pc;
     if (!busy) begin
-      if (request && parser == IDLE && h_data == 3 && committed) pc_next = 0;
+      if (request && parser != LOAD_WORD && parser != LOAD_OD && h_data == 3 && committed) pc_next = 0;
     end else if (!stop_now && budget != 0 && delay_left == 0 && pc < length) begin
       case (op[23:20])
         1: if (!(|(drive_oe & drive_data & od))) pc_next = pc + 1'b1;
