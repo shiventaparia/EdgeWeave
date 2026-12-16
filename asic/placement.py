@@ -26,3 +26,20 @@ def locations():
             place(name + ".read_i", x, bottom + 20*3.78)
     assert len(cells) == 9088
     return cells
+
+
+def place_reset_ties(cells):
+    """Pair the post-GPL tie-high cells with the staging registers they serve."""
+    # Repair precedes manual placement. This numbering is specific to the
+    # pinned synthesis and repair flow. Verify against its DEF after changes.
+    # See the pre-seed audit in GitHub Actions run 49706268072.
+    regs = sorted(n for n in cells if n.endswith(".data_i"))
+    assert len(regs) == 384
+    for index, reg in enumerate(regs, start=1131):
+        x, y = cells[reg]["location"]
+        # Row 22 is free between the first two words of group two.
+        name = f"{reg}_{index}"
+        assert name not in cells
+        cells[name] = {"location": [x, round(y + 3 * 3.78, 3)], "orientation": "N"}
+    assert len(cells) == len({tuple(c["location"]) for c in cells.values()}) == 9472
+    return cells
