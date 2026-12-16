@@ -12,7 +12,7 @@ permissions:
   actions: read
 jobs:
   pins:
-    name: ${{ github.event_name == 'push' && 'IHP model rehearsal' || 'Routed pin comparison' }}
+    name: Routed pin comparison
     if: >-
       github.repository == 'shiventaparia/EdgeWeave' &&
       github.event.repository.visibility == 'public' &&
@@ -24,16 +24,34 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
+      - name: Resolve the exact main-branch layout and artifact
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions"
+          if [[ -z "$RUN" ]]; then
+            RUN=$(gh api "$api/workflows/edgeweave-ihp.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0].id')
+          fi
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          gh api "$api/runs/$RUN" > "$RUNNER_TEMP/run.json"
+          jq -e --arg repo "$GITHUB_REPOSITORY" '.head_repository.full_name == $repo and .head_branch == "main" and (.event == "push" or .event == "workflow_dispatch") and .path == ".github/workflows/edgeweave-ihp.yml"' "$RUNNER_TEMP/run.json"
+          sha=$(jq -r .head_sha "$RUNNER_TEMP/run.json")
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          gh api "$api/runs/$RUN/jobs" --jq '.jobs[] | select(.name=="gds") | .conclusion' | grep -Fxq success
+          artifact=$(gh api "$api/runs/$RUN/artifacts" --jq '.artifacts[] | select(.name=="tt_submission" and .expired==false) | .id')
+          [[ "$artifact" =~ ^[0-9]+$ ]]
+          printf 'run=%s\nsha=%s\nartifact=%s\n' "$RUN" "$sha" "$artifact" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ steps.source.outputs.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v8
-        if: github.event_name == 'workflow_run'
         with:
           name: tt_submission
           path: layout
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ steps.source.outputs.run }}
           github-token: ${{ github.token }}
       - name: Prepare simulator and pinned IHP cell models
         run: |
@@ -52,24 +70,20 @@ jobs:
           SUMS
       - name: Compare I2C traces and run UART, SPI and fault recovery
         env:
-          SOURCE_RUN: ${{ github.event.workflow_run.id }}
+          SOURCE_RUN: ${{ steps.source.outputs.run }}
         run: |
           printf '\x60define FUNCTIONAL\n\x60define SIM\n' > design.v
           cat udp.v stdcell.v >> design.v
           echo >> design.v
-          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
-            test -n "$SOURCE_RUN"
-            test "$(jq -r .PDK layout/tt_submission/pdk.json)" = ihp-sg13cmos5l
-            set -- layout/tt_submission/*.v
-            test "$#" -eq 1 && test -s "$1" || exit 1
-            sha256sum "$1"
-            cat "$1" >> design.v
-            label="Routed functional netlist from run $SOURCE_RUN"
-          else
-            printf '\x60define EDGEWEAVE_IHP\n' >> design.v
-            cat rtl/edgeweave.v rtl/tt_um_edgeweave.v >> design.v
-            label="Cell-model rehearsal only"
-          fi
+          pkg=layout/tt_submission
+          test "$(jq -r .PDK "$pkg/pdk.json")" = ihp-sg13cmos5l
+          test "$(jq -r .commit "$pkg/commit_id.json")" = "$(git rev-parse HEAD)"
+          test "$(jq -r .workflow_url "$pkg/commit_id.json")" = "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN"
+          set -- "$pkg"/*.v
+          test "$#" -eq 1 && test -s "$1" || exit 1
+          sha256sum "$1"
+          cat "$1" >> design.v
+          label="Routed functional netlist from run $SOURCE_RUN"
           echo "### $label at $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
           python3 verify.py --demo --netlist design.v
           echo "Passed 22,218 I2C cycles and normal, fault and recovery scenarios." >> "$GITHUB_STEP_SUMMARY"
