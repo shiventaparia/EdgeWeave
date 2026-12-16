@@ -4,14 +4,13 @@
 
 ## Current experiment
 
-[Run 49613906670](https://github.com/shiventaparia/EdgeWeave/actions/runs/49613906670) tests [23819e0](https://github.com/shiventaparia/EdgeWeave/commit/23819e0). The interface remains eight pins and a 256 x 24-bit program store. The ASIC uses 16 banks in an 8x4 Tiny Tapeout footprint at 12 MHz. The FPGA uses the original synchronous array.
+[Run 49688506782](https://github.com/shiventaparia/EdgeWeave/actions/runs/49688506782) tests [7fa3139](https://github.com/shiventaparia/EdgeWeave/commit/7fa3139). The interface remains eight pins and a 256 x 24-bit program store. The ASIC uses 16 banks in an 8x4 Tiny Tapeout footprint at 12 MHz. The FPGA uses the original synchronous array.
 
-[The sixth build](#6-why-preserve-the-payload-nets) exposed a placement-order problem. OpenROAD split the write signals before LibreLane moved the latches into banks. This experiment changes only the resizer policy. The pattern `^core[.]payload` matches all 384 mapped staging bits. It asks the resizer to preserve these nets through design and timing repair. The 9,088 locations, 2% Metal3 planning reserve, RTL and clock remain identical to build six.
+Build eight increases the global router's reserve from 20% to 40% on Metal2 and from 2% to 30% on Metal3. Metal4 remains at 20%. This leaves more room for detailed connections around pins and vias, at the risk of renewed global congestion. The RTL, 9,088 placement seeds, bank protection, clock and physical checks are unchanged. The prepared IHP wrapper must also pass a pin comparison with the reference before the layout action starts.
 
-The intended effect is to avoid long paths through buffers left behind by the move. Preserving a net also limits electrical repair. Check fanout, capacitance, slew and final setup and hold alongside routing overflow. No timing exceptions or routing waivers were added.
-
-| Required result | Evidence at launch |
+| Required result | Latest verified evidence |
 | --- | --- |
+| [Prepared wrapper comparison](https://github.com/shiventaparia/EdgeWeave/actions/runs/49688506782/job/153055938907) | Passed before layout |
 | GDS and physical checks | Awaiting layout result |
 | Final setup and hold | Awaiting extracted timing at 83.33 ns |
 | Tiny Tapeout precheck | Depends on GDS |
@@ -30,8 +29,9 @@ A green inspection job means the diagnostic script ran. Only the layout workflow
 | [Banked writes](https://github.com/shiventaparia/EdgeWeave/actions/runs/49581113800) `fae9cd5` | Global routing | 417,155 / 350,303 | 138,984 | Congestion |
 | [Placed read trees](https://github.com/shiventaparia/EdgeWeave/actions/runs/49592967672) `29379e5` | Global routing | 240,280 / 350,303 | 1,577 | Local Metal3 congestion |
 | [Placed write selectors](https://github.com/shiventaparia/EdgeWeave/actions/runs/49607708701) `78ec877` | Global routing | 264,140 / 373,865 | 6,609 | Congestion increased |
+| [Preserved bank signals](https://github.com/shiventaparia/EdgeWeave/actions/runs/49613906670) `23819e0` | Detailed routing | 186,344 / 373,865 | 0 | 345-minute action timeout |
 
-Overflow counts excess demand on individual routing edges across layers. A layer can have spare capacity overall and still be full in a particular corridor. The first build allowed global overflow, so reaching detailed routing did not mean its global routing passed. None of these six runs produced final signoff timing, a precheck pass or a gate-level result.
+Overflow counts excess demand on individual routing edges across layers. A layer can have spare capacity overall and still be full in a particular corridor. The first build allowed global overflow, so reaching detailed routing did not mean its global routing passed. None of these seven runs produced final signoff timing, a precheck pass or a gate-level result.
 
 ### 1. Why change the store?
 
@@ -58,6 +58,19 @@ OpenROAD reported `DRT-0218` for `_08465_` and `_13837_`. The original mapping i
 The 384 write selectors moved beside the registers and the Metal3 reserve fell from 10% to 2%. [Global routing](https://github.com/shiventaparia/EdgeWeave/actions/runs/49608443840/job/152788232037) still failed at step 39 with `GRT-0116`. Overflow increased to 6,609 units, with 9 on Metal2, 6,585 on Metal3 and 15 on Metal4. Horizontal latch input span increased from 424,696 to 556,255 micrometres. The combined changes cannot establish the contribution of either one alone.
 
 [Comparing DEF snapshots](https://github.com/shiventaparia/EdgeWeave/actions/runs/49613574628) showed 384 direct register outputs with 16 latch sinks each at step 28. At step 32, design repair split them across 1,151 nets feeding latch inputs. The same distribution persisted through manual placement at step 33 and post-clock-tree repair at step 37. Repair took place using the earlier cell positions.
+
+### 7. Why reserve more routing tracks?
+
+Protecting the 384 bank signals during repair brought global overflow down to zero. The [completed log](https://github.com/shiventaparia/EdgeWeave/actions/runs/49688233353/job/153054981155) shows the global router used 44.54% of Metal2, 49.84% of Metal3 and 7.10% of Metal4. Those averages hide local conflicts. Detailed routing began with 19,122 violations. The count fell to 1,172 and rose again. Iteration 43 ended with 1,551 remaining.
+
+| Layer | Shorts | Metal spacing |
+| --- | ---: | ---: |
+| Metal2 | 602 | 205 |
+| Metal3 | 249 | 43 |
+| Metal4 | 403 | 49 |
+| Total | 1,254 | 297 |
+
+The [official job](https://github.com/shiventaparia/EdgeWeave/actions/runs/49613906670/job/152790421873) timed out during iteration 44. Its live log had stopped updating during clock tree synthesis, so only the completed log showed the final stage. The timeout left no GDS artifact or extracted setup and hold results. GitHub skipped precheck and the gate-level smoke test. The routed comparison had no netlist to test. These counts describe an unfinished route.
 
 ### Intermediate timing
 
