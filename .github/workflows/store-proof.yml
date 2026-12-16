@@ -30,3 +30,31 @@ jobs:
           pip install yowasp-yosys
           yowasp-yosys -p "read_verilog -sv $RUNNER_TEMP/proof.v; prep -top proof -flatten; check -assert; sat -verify -prove mismatch 0" > "$RUNNER_TEMP/proof.log" || { tail -30 "$RUNNER_TEMP/proof.log"; exit 1; }
           tail -16 "$RUNNER_TEMP/proof.log"
+  control:
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/store-trees-65bade4'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Run the full program sweep
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --retry 3 -fsSL https://github.com/TinyTapeout/iverilog/releases/download/v13.0/iverilog_13.0-1_amd64.deb -o "$RUNNER_TEMP/iv.deb"
+          dpkg-deb -x "$RUNNER_TEMP/iv.deb" "$RUNNER_TEMP/iv"
+          export PATH="$RUNNER_TEMP/iv/usr/bin:$PATH"
+          base=$(dirname "$(find "$RUNNER_TEMP/iv" -name ivl -type f -print -quit)")
+          test -x "$base/ivl"
+          export IVL_BASE="$base"
+          cd "$GITHUB_WORKSPACE"
+          python3 verify.py --sweep
+      - name: Prove pad and loader safety and require a counterexample without the open-drain guard
+        run: |
+          cd "$RUNNER_TEMP"
+          apt-get download yosys
+          dpkg-deb -x yosys_*.deb "$RUNNER_TEMP/tools"
+          export PATH="$RUNNER_TEMP/tools/usr/bin:$PATH"
+          yosys -V
+          cd "$GITHUB_WORKSPACE"
+          python3 prove.py --mutation
