@@ -41,7 +41,9 @@ jobs:
           assert cfg["CTS_APPLY_NDR"] == "root_only"
           assert cfg["RSZ_DONT_TOUCH_RX"] == "^core[.]payload"
           seeds = cfg["MANUAL_GLOBAL_PLACEMENTS"]
-          assert len(seeds) == len({tuple(p["location"]) for p in seeds.values()}) == 9472
+          assert len(seeds) == len({tuple(p["location"]) for p in seeds.values()}) == 10349
+          assert sum(not n.startswith("core.") for n in seeds) == 877
+          assert sum(n.startswith("fanout") for n in seeds) == 667
           regs = sorted(k for k in seeds if k.endswith(".data_i"))
           assert len(regs) == 384
           for index, reg in enumerate(regs, start=1131):
@@ -89,6 +91,11 @@ jobs:
         run: |
           if test -d runs/wokwi; then
             ls -1v runs/wokwi | tail -20
+            # Preserve convergence evidence even if the GDS action times out.
+            for report in runs/wokwi/*-openroad-{globalrouting,detailedrouting}/*.log; do
+              test -f "$report" || continue
+              grep -E 'GRT-0096|Metal[234] +[0-9]+ +[0-9]+ +[0-9.]+%|DRT-0199|Metal Spacing|^Short +|DRT-0195' "$report" | tail -20 || true
+            done
             find runs/wokwi -name '*.log' -type f -printf '%T@ %p\n' | sort -rn | head -3 | cut -d' ' -f2- | while read -r log; do
               echo "$log"
               tail -12 "$log"
