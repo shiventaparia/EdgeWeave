@@ -36,6 +36,19 @@ The testbenches scale time. Real pad timing, oscillator jitter and metastability
 
 For an independent post-freeze exercise, retain the final bitstream and ISA hashes before implementing 1-Wire reset/presence and a single externally powered DS18B20 Read ROM transaction. Check the ROM CRC on the host. Record timestamps, observed pad values and available output enables across program reloads. Measure capture resolution and rise time against the device timing windows. The current [presence checker](wire_scoreboard.py) covers synthetic waveforms only. [DS18B20 datasheet](https://www.analog.com/media/en/technical-documentation/data-sheets/DS18B20.pdf)
 
+## Checking all program addresses through the pins
+
+Run `python3 verify.py` for RTL. For a single self-contained gate netlist with its functional cell models, run `python3 verify.py --demo --netlist /path/to/design.v`. The [external test](sim/tb_store_pins.v) uses the top-level host handshake, data lines and output enables. It never inspects an internal register.
+
+1. Load 256 DRIVE instructions. Each address produces a different pair of output and enable bytes. Attempt a 257th APPEND and require status 6.
+2. Commit and run. Check each byte, enable mask, busy signal and status at every slot. After slot 255, require a stopped engine with status 5 and both output buses cleared. The program intentionally contains no HALT.
+3. Repeat with both bytes complemented, without an intervening reset.
+4. Jump directly to word 255 over 254 error halts. Reset while the last word drives the outputs. Check that RUN rejects the old image, then load a fresh successful HALT.
+
+[The archived comparison](https://github.com/shiventaparia/EdgeWeave/actions/runs/49885217051) passed on build #10 and the revised CTS netlist from run 49854240396. The negative control deliberately uses the unmodified, rejected #12 netlist. It must fail at the first slot with an unknown output. The test job requires this specific failure, and a successful negative control never qualifies the rejected design for use. The repaired CTS snapshot precedes final routing.
+
+[The separate proof run](https://github.com/shiventaparia/EdgeWeave/actions/runs/49885998457) checks loader and pad invariants with arbitrary fetched words and compares the ASIC store and next address to build #10. The open-drain mutation must produce a counterexample. The sweep assembles all 32,768 I²C address and register combinations. It does not simulate every assembled image.
+
 ## Post-layout tests
 
 1. Check the [official jobs](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml) for physical checks, extracted timing, precheck and the [reset and reload test](asic/test.py). Check setup and hold at all reported corners. A successful logic simulation alone cannot establish the maximum clock rate.
