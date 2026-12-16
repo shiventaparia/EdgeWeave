@@ -108,7 +108,24 @@ jobs:
                       print("Source revision", (pkg/"commit_id.json").read_text()[:350])
                   for f in Path(".").glob("48-*/**/*rpt"):
                       print("Connectivity",f,ascii(f.read_text()[:500]))
-                  print("Corner files",sorted({f.name for f in d.rglob("*") if f.is_file()})[:70])
+                  for f in Path(".").glob("48-*/**/*"):
+                      if f.is_file() and f.stat().st_size<500000 and f.suffix in (".log",".txt",".json",".rpt"):
+                          print("Pins",f,ascii([l[:140] for l in f.read_text(errors="replace").splitlines() if "ena" in l or "disconnected pin" in l.lower()][:4]))
+                  for f in d.rglob("resolved.sdc"):
+                      print("Clock",f,[x[:170] for x in f.read_text().splitlines() if x.startswith(("create_clock","set_clock_uncertainty"))][:4])
+                  for f in sorted(d.rglob("checks.rpt")):
+                      rows = collections.defaultdict(list)
+                      section = "unclassified"
+                      for line in f.read_text().splitlines():
+                          if re.match(r"^(max_|min_|report_|Max |Min )",line.strip()):
+                              section = line.strip()[:65]
+                          if "(VIOLATED)" in line:
+                              rows[section].append(line.strip())
+                      for key,violations in rows.items():
+                          names=collections.Counter(re.sub(r'\d+','#',x.split()[0]) for x in violations)
+                          print("Violation group",f.parent.name,key,len(violations),violations[0][:140],names.most_common(4))
+                  for f in d.rglob("sta.log"):
+                      print("Read parasitics",f,[line[:160] for line in f.read_text(errors="replace").splitlines() if "spef" in line.lower()][:2])
                   for f in sorted(d.rglob("*")):
                       if f.is_file() and "slow_" in str(f) and f.suffix in (".rpt",".log"):
                           lines=f.read_text(errors="replace").splitlines()
