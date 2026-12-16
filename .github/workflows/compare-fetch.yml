@@ -1,0 +1,98 @@
+name: Compare mapped fetch cones
+on:
+  push:
+    branches: [experiment/store-trees-65bade4]
+    paths: ['.github/workflows/compare-fetch.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  routed_pins:
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/store-trees-65bade4'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        include:
+          - run: 49723182697
+            sha: 65bade4c2d44f172ef5e872c829d83af14af1af5
+          - run: 49786502168
+            sha: 22d9cb90c0906fd4b6c99e8678cfee5de7808048
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: tt_submission
+          path: layout
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+      - name: Check routed netlist against its matching source
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://github.com/TinyTapeout/iverilog/releases/download/v13.0/iverilog_13.0-1_amd64.deb -o "$RUNNER_TEMP/iv.deb"
+          dpkg-deb -x "$RUNNER_TEMP/iv.deb" "$RUNNER_TEMP/iv"
+          export PATH="$RUNNER_TEMP/iv/usr/bin:$PATH"
+          base=$(dirname "$(find "$RUNNER_TEMP/iv" -name ivl -type f -print -quit)")
+          test -x "$base/ivl"
+          export IVL_BASE="$base"
+          for kind in udp stdcell; do
+            curl -fsSL "https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/e73adb4045731ddec21634146d536380057f6a26/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog/sg13cmos5l_$kind.v" -o "$kind.v"
+          done
+          sha256sum -c <<'SUMS'
+          5491a3edf7468792b5222e7abe057e0583a407c01b2086d4fd44a55b6cf88055  udp.v
+          485945f1b167daa68354548f46c95bdbff7d931516fc5b4edd47f2e2cd555735  stdcell.v
+          SUMS
+          cd "$GITHUB_WORKSPACE"
+          test "$(jq -r .commit layout/tt_submission/commit_id.json)" = "${{ matrix.sha }}"
+          test "$(jq -r .workflow_url layout/tt_submission/commit_id.json)" = "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/${{ matrix.run }}"
+          sha256sum layout/tt_submission/tt_um_edgeweave.{gds,v}
+          printf '\x60define FUNCTIONAL\n\x60define SIM\n' > "$RUNNER_TEMP/design.v"
+          for src in "$RUNNER_TEMP/udp.v" "$RUNNER_TEMP/stdcell.v" layout/tt_submission/tt_um_edgeweave.v; do
+            cat "$src" >> "$RUNNER_TEMP/design.v"
+            echo >> "$RUNNER_TEMP/design.v"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          v=Path("layout/tt_submission/tt_um_edgeweave.v").read_text()
+          for line in re.findall(r"sg13cmos5l_\w+\s+\\core\.(?:banks\[0\]\.lanes\[8\]|words\[0\]\.bits\[8\]|words\[0\]\.gate_i|columns\[0\]\.inputs_i\[8\])[^;]+;",v):
+              print("Cell"," ".join(line.split())[:320])
+          for cell in re.findall(r"sg13cmos5l_\w+\s+[^;]+;",v):
+              if re.search(r"\.Q\(\\core\.pc\[|\.X\(\\core\.(?:addr_col\[0\]|banks\[0\]\.(?:bank_pc|slice_pc\[1\]|group_pc\[4\]))",cell):
+                  print("PCcell"," ".join(cell.split())[:400])
+          cells=[" ".join(c.split()) for c in re.findall(r"sg13cmos5l_\w+\s+[^;]+;",v)]
+          for cell in cells:
+              if re.search(r"\.Q\(\\core\.pc\[[08]\]",cell):
+                  d=re.search(r"\.D\((\w+)\)",cell)[1]
+                  print("Counter driver",cell,[c for c in cells if re.search(r"\.(X|Y)\("+d+r"\)",c)])
+          t="""module probe;
+          reg clk=0,rst=0,req=0; reg [3:0] bits=0;
+          wire [7:0] uo,outp,oe;
+          tt_um_edgeweave dut(.clk(clk),.rst_n(rst),.ena(1'b1),.ui_in({3'b0,req,bits}),.uio_in(8'b0),.uo_out(uo),.uio_out(outp),.uio_oe(oe));
+          always #42 clk=~clk;
+          task nib(input [3:0] b); begin @(negedge clk); bits=b; #16 req=~req; @(negedge clk); while(uo[5]!==req) @(negedge clk); end endtask
+          task word(input [23:0] w); integer k; begin nib(1); for(k=5;k>=0;k=k-1) nib(w[k*4+:4]); end endtask
+          initial begin repeat(7) @(negedge clk);rst=1;repeat(4) @(negedge clk);
+          nib(3);nib(0);word(24'h100101); word(24'h20005a); word(0);nib(2);nib(3); repeat(6) @(negedge clk); $finish;end
+          initial #18000 $finish;
+          always @(negedge clk) if($time>2600) $display("TRACE %0d %h %h %h %b %b %b %b %b %b",$time,uo,oe,outp,"""
+          def vector(pattern):
+              return "{"+",".join("dut."+chr(92)+"core."+pattern.format(i)+" " for i in reversed(range(24)))+"}"
+          t+=",".join(vector(x) for x in ["incoming[{}]","payload[0][{}]","local_data[0][{}]","mem[0][{}]","bank_read[0][{}]","op[{}]"])+"); endmodule"
+          for fmt in ["incoming[{}]","payload[0][{}]","local_data[0][{}]","mem[0][{}]","bank_read[0][{}]","op[{}]"]:
+              for i in range(24):
+                  name=chr(92)+"core."+fmt.format(i)+" "
+                  if not re.search(r"wire\s+"+re.escape(name),v):
+                      t=t.replace("dut."+name,"1'bz")
+          ports=[("pc",9),("addr_col[0]",4),("banks[0].bank_pc",4),("banks[0].slice_pc[1]",4),("banks[0].group_pc[4]",2),("banks[0].lanes[8].tap",4)]
+          def signal(x,i):
+              name=chr(92)+"core."+x+"["+str(i)+"] "
+              return "dut."+name if re.search(r"wire\s+"+re.escape(name),v) else "1'bz"
+          watch=["{"+",".join(signal(x,i) for i in reversed(range(n)))+"}" for x,n in ports]
+          t=t.replace("endmodule",'always @(negedge clk) if($time<600 || $time>8800) $display("ADDR %0d %b %b %b %b %b %b",$time,'+",".join(watch)+'); endmodule')
+          Path("probe.v").write_text(t)
+          PY
+          iverilog -B "$base" -g2012 -s probe -o probe "$RUNNER_TEMP/design.v" probe.v
+          vvp -M "$base" probe
