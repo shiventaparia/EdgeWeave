@@ -171,6 +171,12 @@ jobs:
                       if min(q[0] for q in pts)<100*(i+1)<max(q[0] for q in pts):
                           cut[key]+=1
                   a=totals[cat]; x,y=span(pts); a[0]+=1; a[1]+=round(x); a[2]+=round(y)
+              expected = {ff: [f"{ff}_{i}"] for i,ff in enumerate(sorted(ties),1131)}
+              print("Tie mapping mismatches",sum(ties[ff]!=expected[ff] for ff in ties))
+              for path in defs:
+                  if "repairdesignpostgpl" in path.parent.name:
+                      raw = path.read_text(errors="replace").replace(chr(92),"")
+                      print("Confirmed pre-seed tie instances",sum(f"- {v[0]} sg13cmos5l_tiehi " in raw for v in expected.values()))
               print("Tie sample",list(ties.items())[:3],list(ties.items())[-2:])
               print("Ties",len(ties),collections.Counter(pos[n][0] for v in ties.values() for n in v if n in pos))
               print("Other endpoints",{k:v[:2] for k,v in endpoints.items()})
