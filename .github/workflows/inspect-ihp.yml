@@ -106,6 +106,10 @@ jobs:
                       for key in ("CLOCK_PERIOD","CLOCK_PORT","CLOCK_NET","STA_CORNERS","SIGNOFF_SDC_FILE","CLOCK_UNCERTAINTY_CONSTRAINT","MAX_FANOUT_CONSTRAINT","MAX_TRANSITION_CONSTRAINT"):
                           print("Target",key,cfg.get(key))
                       print("Source revision", (pkg/"commit_id.json").read_text()[:350])
+                      for netlist in pkg.glob("*.v"):
+                          print("Enable net", [l.strip()[:145] for l in netlist.read_text().splitlines() if re.search(r"\bena\b",l)][:10])
+                  for table in Path(".").glob("48-*/full_disconnected_pins_table.txt"):
+                      print("Pin table",table.read_text()[:1800])
                   for f in Path(".").glob("48-*/**/*rpt"):
                       print("Connectivity",f,ascii(f.read_text()[:500]))
                   for f in Path(".").glob("48-*/**/*"):
@@ -119,8 +123,11 @@ jobs:
                       for line in f.read_text().splitlines():
                           if re.match(r"^(max_|min_|report_|Max |Min )",line.strip()):
                               section = line.strip()[:65]
+                          if line.strip().lower().startswith(("max slew","max capacitance","max fanout")):
+                              section=line.strip()
                           if "(VIOLATED)" in line:
                               rows[section].append(line.strip())
+                      print("Check headers",f.parent.name,[l.strip()[:110] for l in f.read_text().splitlines() if re.search(r"fanout|[Cc]apacitance|[Ss]lew",l,re.I) and "(VIOLATED)" not in l][:14])
                       for key,violations in rows.items():
                           names=collections.Counter(re.sub(r'\d+','#',x.split()[0]) for x in violations)
                           print("Violation group",f.parent.name,key,len(violations),violations[0][:140],names.most_common(4))
