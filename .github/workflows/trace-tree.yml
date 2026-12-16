@@ -62,6 +62,9 @@ jobs:
           v=Path("layout/tt_submission/tt_um_edgeweave.v").read_text()
           for line in re.findall(r"sg13cmos5l_\w+\s+\\core\.(?:banks\[0\]\.lanes\[8\]|words\[0\]\.bits\[8\]|words\[0\]\.gate_i|columns\[0\]\.inputs_i\[8\])[^;]+;",v):
               print("Cell"," ".join(line.split())[:320])
+          for cell in re.findall(r"sg13cmos5l_\w+\s+[^;]+;",v):
+              if re.search(r"\.Q\(\\core\.pc\[|\.X\(\\core\.(?:addr_col\[0\]|banks\[0\]\.(?:bank_pc|slice_pc\[1\]|group_pc\[4\]))",cell):
+                  print("PCcell"," ".join(cell.split())[:400])
           t="""module probe;
           reg clk=0,rst=0,req=0; reg [3:0] bits=0;
           wire [7:0] uo,outp,oe;
@@ -81,6 +84,12 @@ jobs:
                   name=chr(92)+"core."+fmt.format(i)+" "
                   if not re.search(r"wire\s+"+re.escape(name),v):
                       t=t.replace("dut."+name,"1'bz")
+          ports=[("pc",9),("addr_col[0]",4),("banks[0].bank_pc",4),("banks[0].slice_pc[1]",4),("banks[0].group_pc[4]",2),("banks[0].lanes[8].tap",4)]
+          def signal(x,i):
+              name=chr(92)+"core."+x+"["+str(i)+"] "
+              return "dut."+name if re.search(r"wire\s+"+re.escape(name),v) else "1'bz"
+          watch=["{"+",".join(signal(x,i) for i in reversed(range(n)))+"}" for x,n in ports]
+          t=t.replace("endmodule",'always @(negedge clk) if($time<600 || $time>8800) $display("ADDR %0d %b %b %b %b %b %b",$time,'+",".join(watch)+'); endmodule')
           Path("probe.v").write_text(t)
           PY
           iverilog -B "$base" -g2012 -s probe -o probe "$RUNNER_TEMP/design.v" probe.v
