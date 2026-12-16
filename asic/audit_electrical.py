@@ -37,8 +37,9 @@ for net in data.split("\nNETS ")[-1].split("END NETS")[0].split("\n    - ")[1:]:
             classes[name]=label
             break
 for pin in ["fanout229/X","fanout241/X","core.banks[0].lanes[0].data_i/Q"]:
+    if pin not in pin_net: continue
     pins=nodes[pin_net[pin]]
-    print("LOADS",pin,collections.Counter(re.sub(r'\\d+','#',x) for x in pins))
+    print("LOADS",pin,collections.Counter(re.sub(r'\d+','#',x) for x in pins))
 print("DEF",len(cells),len(nodes),len(drivers))
 for f in sorted(sta.rglob("checks.rpt")):
     print("CORNER",f.parent.name)
@@ -50,20 +51,17 @@ for f in sorted(sta.rglob("checks.rpt")):
     for l in f.read_text().splitlines():
         if l.strip().lower().startswith(("max slew","max capacitance","max fanout")):
             section=l.strip().lower()
-        if "(VIOLATED)" not in l:
-            if l.strip(): previous = l.strip()
-            continue
-        fields=l.split()
-        if len(fields)==4:
-            fields.insert(0,previous)
-        if len(fields)!=5 or not fields[1].replace(".","").isdigit():
-            print("Wrapped",previous[:130],l[:130],fields[:7])
-        pin,limit,actual,slack=fields[:4]
+        if "(VIOLATED)" not in l: continue
+        # OpenSTA omits printed slack for some max-fanout rows (e.g. 9 vs 8).
+        pin,limit,actual=l.split()[:3]
+        slack=float(limit)-float(actual)
         net=pin_net.get(pin.replace(chr(92),""),"?")
         driver=drivers.get(net,"?")
         bad[section].append((float(slack),pin,net,driver,classes.get(net,"?"),cells.get(driver.split("/")[0],"?"),limit,actual))
     for section,rows in sorted(bad.items()):
+        assert all(r[2]!="?" and r[3]!="?" for r in rows),section
         bynet={r[2]:r for r in rows}
+        print("Pin classes",section,collections.Counter(r[4] for r in rows))
         print("GROUP",section,len(rows),"nets",len(bynet),"affected",collections.Counter(r[4] for r in bynet.values()),"cells",collections.Counter(r[5] for r in bynet.values()).most_common(8))
         print("LIMITS",collections.Counter(r[6] for r in rows).most_common(8))
         print("WORST",min(rows))
