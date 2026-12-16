@@ -116,6 +116,22 @@ jobs:
                       print("Repair",line[:150])
           steps = sorted(Path(".").glob("[0-9]*-*"))
           print("Physical steps", [d.name for d in steps if int(d.name.split("-")[0]) >= 39])
+          for d in steps:
+              if int(d.name.split("-")[0]) < 45:
+                  continue
+              for report in sorted(d.rglob("*.rpt")):
+                  if "antenna" not in str(report).lower():
+                      continue
+                  print("Antenna report",report,report.stat().st_size)
+                  lines=report.read_text(errors="replace").splitlines()
+                  indices=[i for i,x in enumerate(lines) if "VIOLATED" in x.upper()]
+                  for i in (indices[:2] or [0]):
+                      for line in lines[max(0,i-15):i+10]:
+                          print("Antenna detail",line[:155])
+              if "antenna" in d.name:
+                  for log in d.glob("*.log"):
+                      for line in log.read_text(errors="replace").splitlines()[-12:]:
+                          print("Antenna log",line[:155])
           post = [d for d in steps if "stapostpnr" in d.name]
           if post:
               for d in post:
