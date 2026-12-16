@@ -10,8 +10,13 @@ def parts(text):
     j = text.index("  endgenerate", i) + len("  endgenerate")
     return text[:i], text[i:j], text[j:]
 
-assert parts(old)[0] == new[:new.index("  // Route copies only.")] and parts(old)[2] == parts(new)[2], "change outside physical array"
+assert parts(old)[0] == new[:new.index("  // Route copies only.")] , "unexpected store inputs"
+# Verify the original controller still expands identically on the FPGA.
+tail = new[new.index("  task halt;"):].replace(chr(96)+"undef EW_PC\n","")
+assert re.sub(r"`EW_PC\(([^)]+)\)",r"pc<=\1;",tail)==old[old.index("  task halt;"):]
+assert "always @(posedge clk) pc <= pc_d;" in new
 print("""
+module sg13cmos5l_buf_8(input A, output X); assign X=A; endmodule
 module sg13cmos5l_buf_2(input A, output X); assign X=A; endmodule
 module sg13cmos5l_buf_4(input A, output X); assign X=A; endmodule
 module sg13cmos5l_mux2_1(input A0,A1,S, output X); assign X=S?A1:A0; endmodule
@@ -44,9 +49,27 @@ for name, text in (("gold", old), ("trial", new)):
         block,n = re.subn(pattern,repl,block)
         assert n==1, pattern
     print(block.replace("(* keep *)",""),"\nendmodule")
-print("module proof("+ports+""", output mismatch);
+# Recover the gold PC cone directly from the original clocked controller.
+# Other sequential writes have no effect on the same-edge PC calculation.
+gold = old.split("  always @(posedge clk) begin")[-1].split("endmodule")[0]
+gold = re.sub(r"`ifndef EDGEWEAVE_IHP.*?`endif","",gold,flags=re.S)
+gold = re.sub(r"\b(?!pc\b)\w+\s*<=\s*[^;]+;|halt\([^;]+;","begin end",gold)
+gold = re.sub(r"\bpc\s*<=", "expected =",gold)
+candidate = new[new.index("  reg [8:0] pc_next;"):new.index("  always @(posedge clk) pc <= pc_d;")]
+print("module proof("+ports+""", input [8:0] fetch, input [23:0] op,budget,
+input [15:0] delay_left,wait_left, input rst_n,request,busy,committed,waiting,loading,
+input [7:0] in_s,od,samples,loop_count, input [3:0] h_data, input [2:0] parts,
+input [1:0] parser,output mismatch);
     wire [7167:0] a,b;
     gold ref_i(m,q,incoming,length,row,pending,append,pc,a);
     trial uut(m,q,incoming,length,row,pending,append,pc,b);
-    assign mismatch = |(a^b);
-endmodule""")
+    localparam IDLE=0, LOAD_WORD=1, LOAD_OD=2, ADDR_BITS=8;
+    wire stop_now=request && parser==IDLE && h_data==5;
+    wire [7:0] drive_oe=op[15:8],drive_data=op[7:0];
+    reg [8:0] expected;
+    always @* begin
+      expected=fetch;
+""")
+print(re.sub(r"\bpc\b","fetch",gold))
+print(re.sub(r"\bpc\b","fetch",candidate))
+print("assign mismatch = (|(a^b)) | (expected!=pc_d); endmodule")
