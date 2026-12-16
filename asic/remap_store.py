@@ -4,12 +4,14 @@ from placement import locations
 import bisect, collections, re, sys
 defs = sorted(Path(sys.argv[1]).rglob("*.def"))
 print("DEF snapshots", [p.parent.name for p in defs])
-data = next(p for p in defs if "resizertimingpostcts" in p.parent.name).read_text().replace(chr(92),"")
+snapshot = [p for p in defs if "resizertimingpostcts" in p.parent.name or p.parent.name.endswith("-openroad-cts")][-1]
+print("Measured snapshot",snapshot)
+data = snapshot.read_text().replace(chr(92),"")
 units = int(re.search(r"UNITS DISTANCE MICRONS (\d+)",data)[1])
 fixed = locations()
 pos = {n:(c,int(x)/units,int(y)/units) for n,c,x,y in re.findall(
     r"- (\S+) (\S+)[^;]*?\+ (?:PLACED|FIXED) \( (\d+) (\d+) \)",data.split("COMPONENTS ")[1].split("END COMPONENTS")[0])}
-print("Missing post-CTS",len(set(fixed)-pos.keys()),sorted(set(fixed)-pos.keys())[:6])
+print("Missing at snapshot",len(set(fixed)-pos.keys()),sorted(set(fixed)-pos.keys())[:6])
 ties={}
 loads=collections.Counter()
 for net in data.split("\nNETS ")[-1].split("END NETS")[0].split("\n    - ")[1:]:
