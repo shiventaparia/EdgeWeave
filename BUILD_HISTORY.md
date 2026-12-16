@@ -2,22 +2,43 @@
 
 [Live workflow](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml) | [Implementation](asic/STORE.md) | [Verification](VERIFICATION_PLAN.md) | [FPGA lab](fpga/LAB.md)
 
-## Current experiment
+## Build ten results
 
-[Run 49723182697](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697) tests [65bade4](https://github.com/shiventaparia/EdgeWeave/commit/65bade4). The interface remains eight pins and a 256 x 24-bit program store. The ASIC uses 16 banks in an 8x4 Tiny Tapeout footprint at 12 MHz. The FPGA uses the original synchronous array.
+[Run 49723182697](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697) built [65bade4](https://github.com/shiventaparia/EdgeWeave/commit/65bade4). The interface remains eight pins and a 256 x 24-bit program store. The ASIC uses 16 banks in an 8x4 Tiny Tapeout footprint at 12 MHz. The FPGA uses the original synchronous array.
 
 Build ten places 877 control cells and buffers near their connected logic, bringing the total to 10,349 starting points. The RTL, clock target, routing reserves, register grid and reset ties are unchanged from build nine. The [bounded placement comparison](#9-what-still-crossed-the-array) explains how these locations were chosen.
 
 | Required result | Latest verified evidence |
 | --- | --- |
 | [Prepared wrapper comparison](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/job/153171386656) | Passed before layout |
-| GDS and physical checks | Awaiting layout result |
-| Final setup and hold | Awaiting extracted timing at 83.33 ns |
-| Tiny Tapeout precheck | Depends on GDS |
-| Official gate-level smoke test | Depends on GDS |
+| [GDS and physical checks](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/job/153171386656) | Passed. Zero routing and Magic DRC errors, zero LVS mismatches and zero antenna violations. |
+| [Extracted timing](#extracted-timing-and-electrical-checks) | Setup and hold met in all three corners. Electrical violations remain. |
+| [Tiny Tapeout precheck](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/job/153213739120) | Running |
+| [Official gate-level smoke test](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/job/153213739122) | Passed reset and reload, 1/1 tests. |
 | [Routed pin comparison](VERIFICATION_PLAN.md#post-layout-tests) | Depends on successful completion of the official workflow |
 
-A green inspection job means the diagnostic script ran. Only the layout workflow and its same-revision artifacts establish physical results.
+Global routing finished with zero overflow. Detailed routing reported 721, 60, 41 and then zero violations. Final routed wire length was 1,573,607 micrometres. The only disconnected port was the unused input `ui_in[7]`. There were no critical disconnections. KLayout DRC was not reported in the GDS job. The Tiny Tapeout precheck is tracked separately.
+
+### Extracted timing and electrical checks
+
+[Report audit](https://github.com/shiventaparia/EdgeWeave/actions/runs/49739992138/job/153226119062) from [GDS logs](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/artifacts/16970745549). Step 55 read the nominal SPEF from step 54 for each process corner. Each resolved SDC used an 83.3300 ns clock period and 0.2500 ns clock uncertainty. Setup and hold each had zero violating endpoints and zero total negative slack.
+
+| Process, voltage, temperature | Worst setup (ns) | Worst hold (ns) | Fanout violations | Capacitance violations | Slew violations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fast, 1.32 V, -40 C | 0.0000 | +0.1247 | 447 | 95 | 0 |
+| Typical, 1.20 V, 25 C | 0.0000 | +0.3310 | 447 | 93 | 41 |
+| Slow, 1.08 V, 125 C | 0.0000 | +0.6886 | 447 | 92 | 1,289 |
+
+The setup report shows time borrowing at latch inputs. Zero slack meets the target with no reported setup margin. The design has **open electrical issues**. For example, 384 staging register outputs exceed fanout limits in each corner. The slow corner's worst reported transition at a write selector input was 4.038 ns against a 2.507 ns limit. These findings require review before claiming electrical signoff. The counts overlap between corners.
+
+### Artifact identity
+
+The [layout package](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/artifacts/16969119685) records source `65bade4c2d44f172ef5e872c829d83af14af1af5` in `commit_id.json`. The official [gate test results](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/artifacts/16970287070) used this package. Its name, `tt_submission`, is an artifact label. No competition entry was submitted.
+
+| File | SHA-256 |
+| --- | --- |
+| tt_um_edgeweave.gds | `9de4396adc4932eddd1069369fc66573914d91b63de39f40ad0f1396aab970cc` |
+| tt_um_edgeweave.v | `b5eebb51cf4dbb6475208210ed4ab13a3008f7d32566946a2d74385090a143ec` |
 
 ## Previous builds and why they stopped
 
