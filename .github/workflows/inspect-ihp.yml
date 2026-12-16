@@ -99,6 +99,24 @@ jobs:
           if post:
               for d in post:
                   print("Extracted STA",d)
+                  import os
+                  pkg = Path(os.environ["RUNNER_TEMP"])/"package"/"tt_submission"
+                  if pkg.exists():
+                      cfg=json.loads((pkg/"resolved.json").read_text())
+                      for key in ("CLOCK_PERIOD","CLOCK_PORT","CLOCK_NET","STA_CORNERS","SIGNOFF_SDC_FILE","CLOCK_UNCERTAINTY_CONSTRAINT","MAX_FANOUT_CONSTRAINT","MAX_TRANSITION_CONSTRAINT"):
+                          print("Target",key,cfg.get(key))
+                      print("Source revision", (pkg/"commit_id.json").read_text()[:350])
+                  for f in Path(".").glob("48-*/**/*rpt"):
+                      print("Connectivity",f,ascii(f.read_text()[:500]))
+                  print("Corner files",sorted({f.name for f in d.rglob("*") if f.is_file()})[:70])
+                  for f in sorted(d.rglob("*")):
+                      if f.is_file() and "slow_" in str(f) and f.suffix in (".rpt",".log"):
+                          lines=f.read_text(errors="replace").splitlines()
+                          bad = [l.strip() for l in lines if "VIOLATED" in l]
+                          if bad:
+                              print("Electrical",f,len(bad),bad[:4])
+                          if f.name in ("max.rpt","min.rpt","checks.rpt","report_checks.rpt"):
+                              print("Timing sample",f,[x for x in lines[:190] if re.search("Startpoint|Endpoint|clock .*edge|slack|time borrowed",x)][:10])
                   for f in d.rglob("summary.rpt"):
                       print(f, f.read_text(errors="replace")[:4600])
                   for f in d.glob("*.log"):
