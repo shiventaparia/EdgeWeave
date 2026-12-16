@@ -47,8 +47,13 @@ for f in sorted(sta.rglob("checks.rpt")):
     for l in f.read_text().splitlines():
         if l.strip().lower().startswith(("max slew","max capacitance","max fanout")):
             section=l.strip().lower()
-        if "(VIOLATED)" not in l: continue
-        pin,limit,actual,slack=l.split()[:4]
+        if "(VIOLATED)" not in l:
+            if l.strip(): previous = l.strip()
+            continue
+        fields=l.split()
+        if len(fields)==4:
+            fields.insert(0,previous)
+        pin,limit,actual,slack=fields[-5:-1]
         net=pin_net.get(pin.replace(chr(92),""),"?")
         driver=drivers.get(net,"?")
         bad[section].append((float(slack),pin,net,driver,classes.get(net,"?"),cells.get(driver.split("/")[0],"?"),limit,actual))
