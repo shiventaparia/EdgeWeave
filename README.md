@@ -92,7 +92,7 @@ This compares the generic synthesized wrapper and RTL through their pins for 22,
 
 **Timing** &mdash; At 83.33 ns (12 MHz), extracted worst setup slack was 0.0000 ns and worst hold slack was +0.1247 ns. All three corners met setup and hold. **Electrical issues remain** with fanout, capacitance and transition time. [Corner results, limitations and file hashes](BUILD_HISTORY.md#extracted-timing-and-electrical-checks)
 
-**Post-layout testing** &mdash; [Tiny Tapeout precheck](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/job/153213739120) is running. The [routed netlist](https://github.com/shiventaparia/EdgeWeave/actions/runs/49740837347/job/153228869034) matched all 22,218 I2C cycles and passed the simulated UART, timeout, SPI and fault recovery cases. [How to read the results](VERIFICATION_PLAN.md#post-layout-tests)
+**Post-layout testing** &mdash; [Tiny Tapeout precheck](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/job/153213739120) passed all ten cases, including KLayout DRC. The [routed netlist](https://github.com/shiventaparia/EdgeWeave/actions/runs/49744642755/job/153241218543) matched all 22,218 I2C cycles and passed the simulated UART, timeout, SPI and fault recovery cases. [How to read the results](VERIFICATION_PLAN.md#post-layout-tests)
 
 **FPGA** &mdash; The [standalone PYNQ-Z2 build](fpga/LAB.md) passed Vivado routing, timing and board-model simulation. The separate [debug wrapper](fpga/README.md) uses stubbed debug IP in simulation. Physical board measurements remain outstanding.
 
