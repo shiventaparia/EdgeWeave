@@ -13,7 +13,7 @@ jobs:
   gds:
     if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/store-trees-65bade4'
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v7
         with:
@@ -41,7 +41,7 @@ jobs:
           assert cfg["GRT_LAYER_ADJUSTMENTS"] == [0.30, 0.40, 0.30, 0.20]
           assert cfg["CTS_APPLY_NDR"] == "root_only"
           seeds = cfg["MANUAL_GLOBAL_PLACEMENTS"]
-          assert len(seeds) == len({tuple(p["location"]) for p in seeds.values()}) >= 10864
+          assert len(seeds) == len({tuple(p["location"]) for p in seeds.values()}) == 10948
           assert sum(n.endswith(".drive_i") for n in seeds) == 768
           assert sum(n.endswith(".data_i") for n in seeds) == 384
           assert "begin : banks" in pathlib.Path("src/edgeweave.v").read_text()
@@ -86,7 +86,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
-      - name: Stop the pinned flow after CTS repair to measure placement
+      - name: Stop the pinned flow at CTS to measure placement
         run: |
           pip install -r tt/requirements.txt
           ./tt/tt_tool.py --create-user-config --pdk ihp-sg13cmos5l
@@ -97,13 +97,28 @@ jobs:
           s = p.read_text()
           marker = '        # Write commit information'
           assert s.count(marker)==1
-          p.write_text(s.replace('runs/wokwi {arg_progress}', 'runs/wokwi --to OpenROAD.ResizerTimingPostCTS {arg_progress}').replace(marker, '        return\n'+marker))
+          p.write_text(s.replace('runs/wokwi {arg_progress}', 'runs/wokwi --to OpenROAD.CTS {arg_progress}').replace(marker, '        return\n'+marker))
           PY
           ./tt/tt_tool.py --harden --pdk ihp-sg13cmos5l
-          ls -d runs/wokwi/*-openroad-resizertimingpostcts
+          ls runs/wokwi/*-openroad-cts/
+          python3 asic/remap_store.py runs/wokwi
+      - name: Replay the mapped design before spending time routing
+        run: |
+          export PATH="$RUNNER_TEMP/iv/usr/bin:$PATH"
+          export IVL_BASE=$(dirname "$(find "$RUNNER_TEMP/iv" -name ivl -type f -print -quit)")
+          nl=$(find runs/wokwi/*-openroad-cts -maxdepth 1 -name '*.nl.v' | head -1)
+          test -s "$nl"
+          printf '\x60define FUNCTIONAL\n\x60define SIM\n' > "$RUNNER_TEMP/cts.v"
+          for src in "$RUNNER_TEMP/udp.v" "$RUNNER_TEMP/stdcell.v" "$nl"; do
+            cat "$src" >> "$RUNNER_TEMP/cts.v"
+            echo >> "$RUNNER_TEMP/cts.v"
+          done
+          python3 verify.py --demo --netlist "$RUNNER_TEMP/cts.v"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: mapped-def
-          path: runs/wokwi/*/*.def
+          path: |
+            runs/wokwi/*/*.def
+            runs/wokwi/*-openroad-cts/*.v
           retention-days: 3
