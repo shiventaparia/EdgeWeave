@@ -1,17 +1,17 @@
-name: IHP store feedback validation
+name: IHP control wire repair
 on:
   workflow_dispatch:
   push:
-    branches: ['experiment/store-trees-65bade4']
+    branches: ['experiment/shorter-control-wires']
     paths: ['.github/workflows/edgeweave-ihp.yml']
 permissions:
   contents: read
 concurrency:
-  group: edgeweave-store-trees
+  group: edgeweave-wire-limit
   cancel-in-progress: false
 jobs:
   gds:
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/store-trees-65bade4'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/shorter-control-wires'
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     steps:
@@ -37,6 +37,7 @@ jobs:
           import json, pathlib
           cfg = json.loads(pathlib.Path("src/config.json").read_text())
           assert cfg["MAX_FANOUT_CONSTRAINT"] == 8 and cfg["RUN_POST_GRT_DESIGN_REPAIR"] is True
+          assert cfg["GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH"] == 300
           assert cfg["CLOCK_PERIOD"] == 83.33 and not cfg["GRT_ALLOW_CONGESTION"]
           assert cfg["GRT_LAYER_ADJUSTMENTS"] == [0.30, 0.40, 0.30, 0.20]
           assert cfg["CTS_APPLY_NDR"] == "root_only"
@@ -110,7 +111,7 @@ jobs:
           fi
   precheck:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/store-trees-65bade4'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/shorter-control-wires'
     runs-on: ubuntu-26.04
     timeout-minutes: 180
     steps:
@@ -119,7 +120,7 @@ jobs:
           tools-ref: a329b99ef7e38e8c7953c06e2a02fb94bf67dbdd
   gl_test:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/store-trees-65bade4'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/shorter-control-wires'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -144,7 +145,7 @@ jobs:
       - uses: TinyTapeout/tt-gds-action/gl_test@715292c32fb10dbb8efe8e4378e66828e6977c05
   electrical:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/store-trees-65bade4'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/shorter-control-wires'
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     steps:
@@ -160,7 +161,7 @@ jobs:
           python3 asic/audit_electrical.py comparison/runs/wokwi
   routed_pins:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/store-trees-65bade4'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/shorter-control-wires'
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
@@ -198,7 +199,7 @@ jobs:
           done
           python3 verify.py --demo --netlist "$RUNNER_TEMP/design.v"
   regression:
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/store-trees-65bade4'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/shorter-control-wires'
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
@@ -224,6 +225,7 @@ jobs:
           import json, pathlib
           cfg = json.loads(pathlib.Path("src/config.json").read_text())
           assert cfg["MAX_FANOUT_CONSTRAINT"] == 8 and cfg["RUN_POST_GRT_DESIGN_REPAIR"] is True
+          assert cfg["GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH"] == 300
           assert cfg["CLOCK_PERIOD"] == 83.33 and not cfg["GRT_ALLOW_CONGESTION"]
           assert cfg["GRT_LAYER_ADJUSTMENTS"] == [0.30, 0.40, 0.30, 0.20]
           assert cfg["CTS_APPLY_NDR"] == "root_only"
