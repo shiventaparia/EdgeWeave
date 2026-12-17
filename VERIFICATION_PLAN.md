@@ -49,6 +49,19 @@ Run `python3 verify.py` for RTL. For a single self-contained gate netlist with i
 
 [The separate proof run](https://github.com/shiventaparia/EdgeWeave/actions/runs/49885998457) checks loader and pad invariants with arbitrary fetched words and compares the ASIC store and next address to build #10. The open-drain mutation must produce a counterexample. The sweep assembles all 32,768 I²C address and register combinations. It does not simulate every assembled image.
 
+## Recheck the routed archives
+
+Build #15 ran its [pin comparison](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154122780528) inside the layout workflow. The job checks both the source SHA and the run URL in `commit_id.json` before simulation. The [independent archive check](https://github.com/shiventaparia/EdgeWeave/actions/runs/50000763702/job/154126222961) reads the original ZIPs and verifies their hashes. Its negative control must reject #14 on the measured fanout, capacitance and slew violations. It compares the active timing constraints across both builds, then requires #15 to pass. The synthetic tests also exercise the failure path for DRC, LVS, antenna, negative hold and missing setup data.
+
+To repeat the physical report check, download the original [GDS_logs ZIP](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/artifacts/17090607735). Keep the ZIP intact and run these commands from a checkout containing [the checker](asic/check_routed.py). It was added after the layout run.
+
+```sh
+echo 'c62c4290b33dc6998a782fd86684cf74c373052edd1e50dd623cc2a09b630cf1  GDS_logs.zip' | sha256sum -c - &&
+python3 asic/check_routed.py GDS_logs.zip
+```
+
+The checker reads the final manufacturability state, three extracted reports and their resolved constraints. It requires nonnegative setup and hold slack, zero total negative slack and no reported electrical or physical violations. The [Tiny Tapeout precheck, gate simulation and routed pin checks](BUILD_HISTORY.md#shorter-control-paths-in-build-15) are separate evidence. Functional simulation uses cell models without back-annotated delays.
+
 ## Post-layout tests
 
 1. Check the [official jobs](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml) for physical checks, extracted timing, precheck and the [reset and reload test](asic/test.py). Check setup and hold at all reported corners. A successful logic simulation alone cannot establish the maximum clock rate.
