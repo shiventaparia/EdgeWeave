@@ -1,8 +1,10 @@
 # EdgeWeave
 
-**Experimental branch** · [Feedback layout #14](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246) · [Full-depth pin tests](VERIFICATION_PLAN.md#checking-all-program-addresses-through-the-pins) · [Design and evidence](BUILD_HISTORY.md#store-distribution-experiment). Build #12 failed gate simulation. Build #13 timed out during DRC. The results below refer to stable build #10 unless otherwise identified.
+**[Build #15 passed all seven jobs](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782)** · [Layout package](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/artifacts/17090921847) · [Timing, electrical checks and hashes](BUILD_HISTORY.md#shorter-control-paths-in-build-15) · [Recheck the results](VERIFICATION_PLAN.md#recheck-the-routed-archives)
 
-[![IHP layout and checks](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml/badge.svg?branch=main)](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml) | [Stable build #10](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697) | [Previous builds and failure analysis](BUILD_HISTORY.md)
+The experimental 8×4 IHP layout at [79fbef5](https://github.com/shiventaparia/EdgeWeave/commit/79fbef546788a34598612b1a79b68fc13a7677db) meets the 12 MHz timing target with zero reported electrical violations. The default branch still carries build #10.
+
+[![Default branch IHP layout and checks](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml/badge.svg?branch=main)](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml) | [Stable build #10](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697) | [Previous builds and failure analysis](BUILD_HISTORY.md)
 
 EdgeWeave is a programmable pin engine for the [Jane Street Protocol Emulator ASIC Competition](https://blog.janestreet.com/protocol-emulator-asic-competition/). A host loads 24-bit instructions into a 256-word store. The same eight pins can transmit a UART frame, follow a keyboard clock or wait for an I²C target to release a line.
 
@@ -88,15 +90,31 @@ This compares the generic synthesized wrapper and RTL through their pins for 22,
 
 ## Physical implementation
 
+### Build #15 on this branch
+
+| Check | Result |
+| --- | --- |
+| [Layout](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154069134703) | Routing and Magic DRC clean, LVS matched, zero antenna violations |
+| [Post-route reports](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154122780533) | Setup and hold met at all three corners. Zero fanout, capacitance or slew violations |
+| [Tiny Tapeout precheck](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154143818956) | 10/10 passed, zero items across three KLayout reports |
+| [Official gate simulation](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154122780477) | Reset and reload passed |
+| [Routed pins](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154122780528) | All 256 addresses tested twice, overflow and jump to 255 checked, 22,218 matching I²C cycles, fault injection and recovery passed in simulation |
+
+A dedicated PC reset fixed the unknown address seen in #12. Placing the recurring feedback delays before clock tree synthesis reduced the hold repair time that caused #13 to time out. [Build #14](BUILD_HISTORY.md#build-14-results) passed the official checks but still had 24 nets beyond electrical limits. In #15 we [split long wires with buffers](asic/STORE.md#wiring-in-build-15). Worst hold slack fell from +0.1280 to +0.0636 ns. Worst setup slack remains exactly 0 ns with latch time borrowing, so there is no reported positive setup margin. [The archive comparison](https://github.com/shiventaparia/EdgeWeave/actions/runs/50000763702/job/154126222961) confirmed the same timing constraints for both layouts.
+
+### Build #10 on the default branch
+
 [ASIC store and routing checks](asic/STORE.md) describes the 8x4 IHP build, cell-model regression and the distinction between local area estimates and routed results.
 
 **ASIC** &mdash; [Build ten](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697) produced an 8x4 IHP layout at [65bade4](https://github.com/shiventaparia/EdgeWeave/commit/65bade4). Routing and Magic DRC reported zero errors. LVS matched and the official gate-level reset and reload test passed. The [layout package](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/artifacts/16969119685) includes GDS, the routed netlist and nominal SPEF.
 
-**Timing** &mdash; At 83.33 ns (12 MHz), extracted worst setup slack was 0.0000 ns and worst hold slack was +0.1247 ns. All three corners met setup and hold. **Electrical issues remain** with fanout, capacitance and transition time. [Corner results, limitations and file hashes](BUILD_HISTORY.md#extracted-timing-and-electrical-checks)
+**Timing** &mdash; At 83.33 ns (12 MHz), extracted worst setup slack was 0.0000 ns and worst hold slack was +0.1247 ns. All three corners met setup and hold. **Build #10 has electrical issues** with fanout, capacitance and transition time. [Corner results, limitations and file hashes](BUILD_HISTORY.md#extracted-timing-and-electrical-checks)
 
 **Post-layout testing** &mdash; [Tiny Tapeout precheck](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/job/153213739120) passed all ten cases, including KLayout DRC. The [routed netlist](https://github.com/shiventaparia/EdgeWeave/actions/runs/49744642755/job/153241218543) matched all 22,218 I2C cycles and passed the simulated UART, timeout, SPI and fault recovery cases. [How to read the results](VERIFICATION_PLAN.md#post-layout-tests)
 
-**FPGA** &mdash; The [standalone PYNQ-Z2 build](fpga/LAB.md) passed Vivado routing, timing and board-model simulation. The separate [debug wrapper](fpga/README.md) uses stubbed debug IP in simulation. Physical board measurements remain outstanding.
+### FPGA
+
+The [standalone PYNQ-Z2 build](fpga/LAB.md) passed Vivado routing, timing and board-model simulation. The separate [debug wrapper](fpga/README.md) uses stubbed debug IP in simulation. Physical board measurements remain outstanding.
 
 ## Previous builds and why they failed
 
@@ -106,4 +124,4 @@ The original array reached detailed routing with disconnected guides. A smaller 
 
 ## License and AI use
 
-The RTL, software, tests and documentation are licensed under [Apache-2.0](LICENSE). AI assistance was used to develop and revise the RTL, firmware, assembler, testbenches, verification experiments and documentation. The measurements above come from reproducible simulations and software checks.
+The RTL, software, tests and documentation are licensed under [Apache-2.0](LICENSE). AI assistance was used to develop and revise the RTL, firmware, assembler, testbenches, verification experiments and documentation. The measurements above come from simulations, software checks and physical design reports.
