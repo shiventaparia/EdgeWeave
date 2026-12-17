@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: EdgeWeave run ID (blank selects the regional tree build)
+        description: EdgeWeave run ID (blank selects the feedback build)
         required: false
         type: string
   push:
@@ -22,130 +22,55 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.run_id }}
         run: |
-          if [[ -z "$RUN" ]]; then
-            RUN=49863334045
-          fi
-          echo "Inspecting https://github.com/shiventaparia/EdgeWeave/actions/runs/$RUN"
-          [[ "$RUN" =~ ^[0-9]+$ ]]
-          gh run download 49786502168 -R shiventaparia/EdgeWeave -n GDS_logs -D "$RUNNER_TEMP/hold"
-          python3 - "$RUNNER_TEMP/hold/runs/wokwi" <<'PY'
-          from pathlib import Path
-          from collections import Counter
-          import re,sys,json
-          root=Path(sys.argv[1])
-          def read(directory):
-              src=next(directory.glob("*.def")).read_text().replace(chr(92),"")
-              cells=dict(re.findall(r"^\s*- (\S+) (\S+)",src.split("COMPONENTS ")[1].split("END COMPONENTS")[0],re.M))
-              wires={}
-              pins={}
-              for net in src.split("\nNETS ")[-1].split("END NETS")[0].split("\n    - ")[1:]:
-                  name=net.split()[0]
-                  wires[name]=re.findall(r"\( (\S+) (\S+) \)",net.split("+")[0])
-                  for pin in wires[name]: pins[pin]=name
-              return cells,wires,pins
-          c0,w0,p0=read(next(root.glob("*-openroad-cts")))
-          d=next(root.glob("*-openroad-resizertimingpostcts"))
-          c,w,p=read(d)
-          cfg=json.loads((d/"config.json").read_text())
-          print("Repair constraints",[(k,v) for k,v in cfg.items() if "MARGIN" in k or "DONT_TOUCH" in k])
-          added=c.keys()-c0.keys()
-          print("Added cells",len(added),Counter(c[n] for n in added))
-          print("Added sample",sorted(added)[:12])
-          changed=[(n,pin) for (n,pin),net in p0.items() if (n,pin) in p and p[n,pin]!=net]
-          def typ(n): return re.sub(r"\\?\d+","#",n.split(".")[-1]) if n.startswith("core.") else c.get(n,"?")
-          print("Changed endpoints",Counter((typ(n),pin) for n,pin in changed).most_common(20))
-          for which in ("load_i","data_i","bit_i","gate_i","pick_i"):
-              for pin in ("A0","A1","D","GATE"):
-                  pins=[(n,b) for n,b in p if b==pin and n.endswith("."+which)]
-                  if not pins: continue
-                  paths=Counter()
-                  for term in pins:
-                      trace=[]
-                      prev=p[term]
-                      for i in range(10):
-                          driver=next((n for n,k in w[prev] if k in ("X","Y","Q","GCLK")),None)
-                          if driver not in added: break
-                          trace.append(c[driver])
-                          if (driver,"A") not in p: break
-                          prev=p[driver,"A"]
-                      paths[tuple(trace)]+=1
-                  print("Repair paths",which,pin,len(pins),paths)
-          for item in [(a,b) for a,b in changed if a.endswith(".load_i")][:2]:
-              print("Example",item,p0[item],p[item],w[p[item]][:5])
-          PY
-          gh api --allow-escape-sequences repos/shiventaparia/EdgeWeave/actions/jobs/153653740913/logs > "$RUNNER_TEMP/timeout.log"
-          grep -E 'Found .*endpoints|RSZ-00[0-9][0-9].*(buffer|hold)|repair_timing|hold_margin|Inserted .* buffers' "$RUNNER_TEMP/timeout.log" | cut -c1-172 | tail -22
-          if ! gh api "repos/shiventaparia/EdgeWeave/actions/runs/$RUN/artifacts" --jq '.artifacts[].name' | grep -Fxq GDS_logs; then
-            job=$(gh api "repos/shiventaparia/EdgeWeave/actions/runs/$RUN/jobs" --jq '.jobs[] | select(.name=="gds") | .id')
-            [[ "$job" =~ ^[0-9]+$ ]]
-            api="repos/shiventaparia/EdgeWeave/actions/jobs/$job"
-            url="https://github.com/shiventaparia/EdgeWeave/actions/runs/$RUN/job/$job"
-            printf '### [IHP layout job](%s)\n\n' "$url" >> "$GITHUB_STEP_SUMMARY"
-            code=$(curl -sSL -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/$api/logs" -o "$RUNNER_TEMP/gds.log")
-            if [[ "$code" == 404 ]]; then
-              state=$(gh api "$api" --jq '.status')
-              if [[ "$state" == in_progress || "$state" == queued ]]; then
-                printf 'Layout job %s. Log archive pending.\n\n' "$state" | tee -a "$GITHUB_STEP_SUMMARY"
-                gh api "$api" --jq '.steps[] | select(.status != "pending") | "- " + .name + " (" + (.conclusion // .status) + ")"' | tee -a "$GITHUB_STEP_SUMMARY"
-                exit 0
-              fi
-            fi
-            if [[ "$code" != 200 ]]; then
-              echo "::error::Could not retrieve the layout log (HTTP $code)"
-              exit 1
-            fi
-            python3 - "$RUNNER_TEMP/gds.log" <<'PY'
-          import collections, re, sys
-          with open(sys.argv[1], errors="replace") as source:
-              lines = [l[29:].strip() for l in source]
-          for i,line in enumerate(lines):
-              if re.search(r"GRT-0096|DRT-0199|##\[error\]|timed out|timeout-minutes|exceeded the maximum|[Cc]ancel(l)?ed|Number of violations =|─{4,} (Global Routing|Detailed Routing|Static Timing Analysis)",line):
-                  print("event",ascii(line[:170]).replace("::",": "))
-                  if "GRT-0096" in line or "violations = 1551" in line:
-                      for detail in lines[i+1:i+21]:
-                          print("detail",ascii(detail[:180]).replace("::",": "))
-          recent = collections.deque(maxlen=24)
-          tail = collections.deque(maxlen=10)
-          stamp = None
-          with open(sys.argv[1], errors="replace") as logs:
-              for line in logs:
-                  if re.match(r"^\d{4}-\d\d-\d\dT",line):
-                      stamp = line[:28]
-                  if re.search(r"\[(INFO|WARNING|ERROR) [A-Z]{2,5}-\d+\]|[Ee]lapsed time|[Rr]outing iteration|[Pp]eak memory",line):
-                      tail.append(line.strip()[:200])
-                  if re.search(r"─{4,} [A-Za-z]|GRT-0096|Metal[234] +[0-9]|DRT-|\[ERROR|[Vv]iolating endpoints|[Vv]iolations =|RSZ-0032|[Ss]lack [(:]",line):
-                      recent.append(line.strip())
-          import os
-          print("Archived bytes",os.path.getsize(sys.argv[1]),"last UTC",stamp)
-          with open(sys.argv[1], "rb") as raw:
-              raw.seek(max(0,os.path.getsize(sys.argv[1])-1400))
-              for line in raw.read().splitlines()[-4:]:
-                  if b"CTS-" in line or b"GRT-" in line or b"DRT-" in line:
-                      print("tail",ascii(line[:170]).replace("::",": "))
-          for entry in tail:
-              print("physical",ascii(entry).replace("::",": "))
-          for entry in recent:
-              print("stage",ascii(re.sub(r'─+', '-',entry[:200])).replace("::",": "))
-          PY
-            exit 0
-          fi
+          RUN=49970583246
           gh run download "$RUN" -R shiventaparia/EdgeWeave -n GDS_logs -D "$RUNNER_TEMP/metrics"
+          gh run download "$RUN" -R shiventaparia/EdgeWeave -n layout-diagnostics -D "$RUNNER_TEMP/diag"
+          cat "$RUNNER_TEMP/diag/source.json"
+          grep -E 'resizertimingpostcts|globalrouting|detailedrouting|magic-drc|reportmanufacturability' "$RUNNER_TEMP/diag/stages.txt" | head -20
           cd "$RUNNER_TEMP/metrics/runs/wokwi"
           python3 - <<'PY'
-          import json, re
+          import json, re, collections
           from pathlib import Path
-          steps = sorted(Path(".").glob("[0-9]*-*"))
-          print("Last physical step", steps[-1])
-          for step in steps:
-              for log in step.glob("*.log"):
-                  if not re.search("globalrouting|repairdesignpostgrt|detailedrouting|repairantennas|checkantennas",step.name):
-                      continue
-                  hits = [x for x in log.read_text(errors="replace").splitlines()
-                          if re.search(r"DRT-0199|GRT-0096|RSZ-00|ANT-000[12]|^Total +[0-9]|\[ERROR", x)]
-                  print(step, [s[:165] for s in hits[-10:]])
-          final = sorted(Path(".").glob("[0-9]*-*/state_out.json"))[-1]
-          print("Last state",final)
-          for k,v in sorted(json.loads(final.read_text())["metrics"].items()):
-              if re.fullmatch(r"design__instance__area|design__instance__count|design__lvs_error__count|magic__drc_error__count|route__drc_errors|antenna__violating__nets|route__wirelength|timing__(setup|hold)__(ws|tns)",k):
-                  print("metric",k,v)
+          for d in sorted(Path('.').glob('*-openroad-resizertimingpostcts')):
+              for log in d.glob("*.log"):
+                  for l in log.read_text(errors="replace").splitlines():
+                      if re.search(r"RSZ-0046|RSZ-0032|No setup|repair_timing|No hold",l):
+                          print("Hold",l[:170])
+          path=sorted(Path(".").glob("[0-9]*-*/*.def"))[-1]
+          text=path.read_text().replace(chr(92),"")
+          units=int(re.search(r"UNITS DISTANCE MICRONS (\d+)",text)[1])
+          cells={n:(c.removeprefix("sg13cmos5l_"),round(int(x)/units),round(int(y)/units)) for n,c,x,y in re.findall(r"- (\S+) (\S+)[^;]*?\+ (?:PLACED|FIXED) \( (\d+) (\d+) \)",text.split("COMPONENTS ")[1].split("END COMPONENTS")[0])}
+          nets={}; pins={}; source={}; inputs=collections.defaultdict(dict)
+          for line in text.split("\nNETS ")[-1].split("END NETS")[0].split("\n    - ")[1:]:
+              name=line.split()[0]
+              conn=re.findall(r"\( (\S+) (\S+) \)",line.split("+")[0])
+              nets[name]=conn
+              for n,p in conn:
+                  pins[n+"/"+p]=name
+                  if p in ("X","Y","Q","GCLK","L_HI","L_LO") or n=="PIN" and p.startswith(("ui_in","uio_in","ena","rst_n","clk")):
+                      source[name]=n
+                  else: inputs[n][p]=name
+          def desc(n):
+              c,x,y=cells.get(n,("port",0,0))
+              return f"{n}({c},{x},{y})"
+          def classify(net,depth):
+              if not depth or not net.startswith(("_","net","fanout")): return net
+              n=source.get(net,"")
+              return cells.get(n,("?",))[0]+"("+",".join(classify(v,depth-1) for v in inputs[n].values())+")"
+          bad=collections.defaultdict(dict)
+          for rpt in sorted(Path(".").glob("*-openroad-stapostpnr/*/checks.rpt")):
+              for line in rpt.read_text().splitlines():
+                  if line.strip().lower().startswith("max "): kind=line.lower().split()[1]
+                  if "(VIOLATED)" not in line: continue
+                  pin,limit,actual=line.split()[:3]
+                  pin=pin.replace(chr(92),"")
+                  net=pins.get(pin,pins.get("PIN/"+pin))
+                  assert net in source
+                  bad[net][kind]=max(bad[net].get(kind,0),float(actual))
+          for net,checks in sorted(bad.items()):
+              n=source[net]
+              loads=[a for a,p in nets[net] if a!=n and not a.startswith("ANTENNA")]
+              print("OVR",net,checks,desc(n),"diodes",len(nets[net])-len(loads)-1,"src",classify(net,4)[:185])
+              print("SINK",net," ".join(desc(a) for a in loads))
+          print("Total",len(bad))
           PY
