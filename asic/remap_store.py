@@ -12,15 +12,24 @@ fixed = locations()
 pos = {n:(c,int(x)/units,int(y)/units) for n,c,x,y in re.findall(
     r"- (\S+) (\S+)[^;]*?\+ (?:PLACED|FIXED) \( (\d+) (\d+) \)",data.split("COMPONENTS ")[1].split("END COMPONENTS")[0])}
 print("Missing at snapshot",len(set(fixed)-pos.keys()),sorted(set(fixed)-pos.keys())[:6])
+feedback = {n for n in fixed if n.endswith(".feedback_i")}
+assert len(feedback)==384
+assert all(pos[n][0]=="sg13cmos5l_dlygate4sd3_1" for n in feedback)
+seen=set()
 ties={}
 loads=collections.Counter()
 for net in data.split("\nNETS ")[-1].split("END NETS")[0].split("\n    - ")[1:]:
     pins = re.findall(r"\( (\S+) (\S+) \)",net.split("+")[0])
     for n,p in pins:
+        if n in feedback and p=="X":
+            assert (n.removesuffix("feedback_i")+"load_i","A0") in pins, n
+            seen.add(n)
         if p=="RESET_B" and n.endswith(".data_i"):
             ties[n], = [q for q,pin in pins if q!=n]
         if n in fixed and p in ("X","Q") and n.endswith((".data_i",".drive_i",".enable_i",".bus_i",".pc_i")):
             loads[n.split(".")[-1],len(pins)-1]+=1
+assert seen==feedback
+print("Verified A0 delays",len(seen))
 print("Tree loads",loads)
 print("Tie sample",sorted(ties.items())[:3],len(ties))
 assert len(ties)==384
