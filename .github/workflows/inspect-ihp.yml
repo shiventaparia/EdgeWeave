@@ -27,24 +27,54 @@ jobs:
           fi
           echo "Inspecting https://github.com/shiventaparia/EdgeWeave/actions/runs/$RUN"
           [[ "$RUN" =~ ^[0-9]+$ ]]
-          for number in 153382812609 153653740913; do
-            gh api --allow-escape-sequences "repos/shiventaparia/EdgeWeave/actions/jobs/$number/logs" > "$RUNNER_TEMP/audit-$number.log"
-            python3 - "$RUNNER_TEMP/audit-$number.log" <<'PY'
-          import re,sys,datetime
-          print("Job",sys.argv[1].split("-")[-1])
-          active=False
-          events=[]
-          for line in open(sys.argv[1],errors="replace"):
-              if "Resizer Timing Optimizations (Post-Clock" in line: active=True
-              elif active and re.search("─{4,} [A-Za-z]",line[29:]): break
-              if active:
-                  t=line[:19]+" "+line[29:].strip()
-                  if t[20:].strip(): events.append(t)
-          print("Events",len(events))
-          marks=sorted(set(range(min(22,len(events)))) | set(range(0,len(events),max(1,len(events)//14))) | set(range(max(0,len(events)-20),len(events))))
-          for i in marks: print("RSZ",i,events[i][:189])
+          gh run download 49786502168 -R shiventaparia/EdgeWeave -n GDS_logs -D "$RUNNER_TEMP/hold"
+          python3 - "$RUNNER_TEMP/hold/runs/wokwi" <<'PY'
+          from pathlib import Path
+          from collections import Counter
+          import re,sys,json
+          root=Path(sys.argv[1])
+          def read(directory):
+              src=next(directory.glob("*.def")).read_text().replace(chr(92),"")
+              cells=dict(re.findall(r"^\s*- (\S+) (\S+)",src.split("COMPONENTS ")[1].split("END COMPONENTS")[0],re.M))
+              wires={}
+              pins={}
+              for net in src.split("\nNETS ")[-1].split("END NETS")[0].split("\n    - ")[1:]:
+                  name=net.split()[0]
+                  wires[name]=re.findall(r"\( (\S+) (\S+) \)",net.split("+")[0])
+                  for pin in wires[name]: pins[pin]=name
+              return cells,wires,pins
+          c0,w0,p0=read(next(root.glob("*-openroad-cts")))
+          d=next(root.glob("*-openroad-resizertimingpostcts"))
+          c,w,p=read(d)
+          cfg=json.loads((d/"config.json").read_text())
+          print("Repair constraints",[(k,v) for k,v in cfg.items() if "MARGIN" in k or "DONT_TOUCH" in k])
+          added=c.keys()-c0.keys()
+          print("Added cells",len(added),Counter(c[n] for n in added))
+          print("Added sample",sorted(added)[:12])
+          changed=[(n,pin) for (n,pin),net in p0.items() if (n,pin) in p and p[n,pin]!=net]
+          def typ(n): return re.sub(r"\\?\d+","#",n.split(".")[-1]) if n.startswith("core.") else c.get(n,"?")
+          print("Changed endpoints",Counter((typ(n),pin) for n,pin in changed).most_common(20))
+          for which in ("load_i","data_i","bit_i","gate_i","pick_i"):
+              for pin in ("A0","A1","D","GATE"):
+                  pins=[(n,b) for n,b in p if b==pin and n.endswith("."+which)]
+                  if not pins: continue
+                  paths=Counter()
+                  for term in pins:
+                      trace=[]
+                      prev=p[term]
+                      for i in range(10):
+                          driver=next((n for n,k in w[prev] if k in ("X","Y","Q","GCLK")),None)
+                          if driver not in added: break
+                          trace.append(c[driver])
+                          if (driver,"A") not in p: break
+                          prev=p[driver,"A"]
+                      paths[tuple(trace)]+=1
+                  print("Repair paths",which,pin,len(pins),paths)
+          for item in [(a,b) for a,b in changed if a.endswith(".load_i")][:2]:
+              print("Example",item,p0[item],p[item],w[p[item]][:5])
           PY
-          done
+          gh api --allow-escape-sequences repos/shiventaparia/EdgeWeave/actions/jobs/153653740913/logs > "$RUNNER_TEMP/timeout.log"
+          grep -E 'Found .*endpoints|RSZ-00[0-9][0-9].*(buffer|hold)|repair_timing|hold_margin|Inserted .* buffers' "$RUNNER_TEMP/timeout.log" | cut -c1-172 | tail -22
           if ! gh api "repos/shiventaparia/EdgeWeave/actions/runs/$RUN/artifacts" --jq '.artifacts[].name' | grep -Fxq GDS_logs; then
             job=$(gh api "repos/shiventaparia/EdgeWeave/actions/runs/$RUN/jobs" --jq '.jobs[] | select(.name=="gds") | .id')
             [[ "$job" =~ ^[0-9]+$ ]]
