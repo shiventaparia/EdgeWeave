@@ -2,6 +2,8 @@
 
 [Live workflow](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml) | [Implementation](asic/STORE.md) | [Verification](VERIFICATION_PLAN.md) | [FPGA lab](fpga/LAB.md)
 
+[Build #15 results](#shorter-control-paths-in-build-15) · [Stable build #10](#build-ten-results) · [Earlier attempts](#previous-builds-and-why-they-stopped)
+
 ## Store distribution experiment
 
 [Candidate 22d9cb9](https://github.com/shiventaparia/EdgeWeave/actions/runs/49786502168) is isolated from build ten. It retains the 256 × 24-bit image, 12 MHz target, loader sequencing, pins, 8×4 template and FPGA implementation. The [earlier repair-only comparison](https://github.com/shiventaparia/EdgeWeave/blob/cbfbac2c865e9a475b31388dd40a13806022294f/asic/ELECTRICAL.md) left 384 overloaded staging outputs and introduced an antenna violation. That layout was rejected.
@@ -77,6 +79,44 @@ The [optimizer log](https://github.com/shiventaparia/EdgeWeave/actions/runs/4996
 [The build #14 span audit](https://github.com/shiventaparia/EdgeWeave/actions/runs/49982983251/job/154068258164) found that 725 of 14,403 screened signal nets reached farther than 300 µm. This included all 24 electrically violating nets. The estimate uses Manhattan distance from driver to farthest functional load at cell origins, excluding diodes and clocks. It is a placement proxy. Eight long word-enable paths crossed 988–1,149 µm.
 
 [Run 49983244782](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782) at `79fbef546788a34598612b1a79b68fc13a7677db` changes only the post-global-route design repair wire-length parameter from 0 to 300 µm. The clock, timing margins, electrical limits, placement and source RTL match #14. The purpose is to break long routes with repeaters, while checking the effects on area, antenna count, timing and behavior.
+
+#### Measured results
+
+[Build #15 GDS](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154069134703) completed on the 8×4 IHP template. Final detailed routing and Magic reported zero DRC errors. LVS matched. Antenna violations, violating pins and critical disconnections were all zero. The [diagnostic journal](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/artifacts/17090268740) is separate from the [layout package](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/artifacts/17090921847).
+
+| Extracted corner | Setup WS (ns) | Hold WS (ns) | Excess fanout | Excess capacitance | Excess slew |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fast, 1.32 V, −40 °C | 0.0000 | +0.0636 | 0 | 0 | 0 |
+| Typical, 1.20 V, 25 °C | 0.0000 | +0.2260 | 0 | 0 | 0 |
+| Slow, 1.08 V, 125 °C | 0.0000 | +0.5115 | 0 | 0 | 0 |
+
+The [extracted reports](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154122780533) use the nominal RC corner, a period of 83.33 ns, uncertainty of 0.25 ns and fanout limit of eight. Setup and hold total negative slack were zero in every corner. The worst setup paths borrow time from latches and report exactly zero slack. There is no demonstrated positive setup margin. The smallest hold margin is about 64 ps.
+
+| Metric | [#14](https://github.com/shiventaparia/EdgeWeave/actions/runs/50000345700/job/154124831799) | [#15](https://github.com/shiventaparia/EdgeWeave/actions/runs/50000345700/job/154124831482) |
+| --- | ---: | ---: |
+| Distinct nets exceeding electrical limits | 24 | 0 |
+| Standard-cell area (µm²) | 423,626 | 433,807 |
+| Routed wire length (µm) | 1,220,955 | 1,223,653 |
+| Antenna diodes | 54 | 18 |
+| Minimum hold slack (ns) | +0.1280 | +0.0636 |
+
+OpenROAD warned that a short length threshold could increase wire delay. It inserted 1,454 buffers on 793 nets. The same placement screen now finds 107 nets beyond 300 µm. The length parameter applies during repair, before final routing. Compared with [the original #10 results](#extracted-timing-and-electrical-checks), slow-corner fanout, capacitance and slew violations fell from 447, 92 and 1,289 respectively to zero. The smaller hold margin and higher cell area relative to #14 are the tradeoffs.
+
+* [Regression and proof](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154069134307) passed the 20 software tests, IHP and reference comparisons, protocol suite and store SAT comparison against #10.
+* [Official gate simulation](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154122780477) passed reset and reload, 1/1, using package 17090921847.
+* [Routed pins](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154122780528) verified the same package's commit and run ID. The netlist passed 512 fetches covering all 256 addresses twice, overflow, a jump to slot 255, reset and reload. It matched all 22,218 I²C cycles and the UART, timeout and SPI board simulation, including fault injection and recovery. The one-cycle I²C mutation was detected at cycle 3,719. These are functional simulations without extracted delays.
+* [Tiny Tapeout precheck](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154122780487) passed on package 17090921847. [Independent XML inspection](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154143818956) found 10/10 cases passed, none skipped. The pin-label, zero-area and SG13CMOS5L [KLayout reports](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/artifacts/17093273460) contained zero items each.
+* [Archive verification](https://github.com/shiventaparia/EdgeWeave/actions/runs/50000763702/job/154126222961) matched both source and run in the ZIP and verified the hashes below. The only change in the three resolved constraint files was a timestamp comment. The [report checker](VERIFICATION_PLAN.md#recheck-the-routed-archives) rejected the #14 electrical violations and accepted #15.
+
+| File | SHA-256 |
+| --- | --- |
+| [Original package ZIP](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/artifacts/17090921847) | `aefe2e1a4af14c250981503d38e378a7105119c1e20923296ca121867527eefe` |
+| GDS | `83a0132fad202db3020e6f1b8fbfc7f5e1af61c2caaa067475c2406b1f546327` |
+| Routed netlist | `1abd33783a193b759b895684529f6368c5910fb83bd1214094112aa42b3c89cf` |
+| Nominal SPEF | `82be33282600d4a768b988132af52bbc5c4e20e132d2bd8bbbf08ac9f1dbe2bb` |
+| [GDS logs ZIP](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/artifacts/17090607735) | `c62c4290b33dc6998a782fd86684cf74c373052edd1e50dd623cc2a09b630cf1` |
+
+The name `tt_submission` is assigned by the workflow. There has been no competition submission. Build #10 and the FPGA deliverables remain unchanged.
 
 ## Build ten results
 
