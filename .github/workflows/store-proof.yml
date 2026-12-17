@@ -1,4 +1,4 @@
-name: Store and fetch-address proof
+name: Store feedback and fetch-address proof
 on:
   workflow_dispatch:
   push:
