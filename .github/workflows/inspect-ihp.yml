@@ -1,13 +1,8 @@
 name: Inspect IHP routing reports
 on:
   workflow_dispatch:
-    inputs:
-      run_id:
-        description: EdgeWeave run ID (blank selects the feedback build)
-        required: false
-        type: string
   push:
-    branches: [experiment/store-trees-65bade4]
+    branches: [experiment/shorter-control-wires]
     paths: ['.github/workflows/inspect-ihp.yml']
 permissions:
   actions: read
@@ -16,13 +11,25 @@ jobs:
     if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - run: '49970583246'
+            source: da983d6ef812c3cb1f196b34897a0643e1373815
+            length: 0
+          - run: '49983244782'
+            source: 79fbef546788a34598612b1a79b68fc13a7677db
+            length: 300
     steps:
       - name: Read archived OpenROAD metrics
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN: ${{ inputs.run_id }}
+          RUN: ${{ matrix.run }}
+          SOURCE: ${{ matrix.source }}
+          LENGTH: ${{ matrix.length }}
         run: |
-          RUN=49970583246
+          test "$(gh run view "$RUN" -R shiventaparia/EdgeWeave --json headSha -q .headSha)" = "$SOURCE"
           gh run download "$RUN" -R shiventaparia/EdgeWeave -n GDS_logs -D "$RUNNER_TEMP/metrics"
           gh run download "$RUN" -R shiventaparia/EdgeWeave -n layout-diagnostics -D "$RUNNER_TEMP/diag"
           cat "$RUNNER_TEMP/diag/source.json"
@@ -31,6 +38,29 @@ jobs:
           python3 - <<'PY'
           import json, re, collections
           from pathlib import Path
+          import hashlib, os
+          root=Path('.')
+          sta,=root.glob('*-openroad-stapostpnr')
+          m=json.loads(sorted(root.glob("[0-9]*-*/state_out.json"))[-1].read_text())["metrics"]
+          for k,v in sorted(m.items()):
+              if re.fullmatch(r'design__instance__(count|area)(?:__stdcell)?|route__wirelength|design__instance__utilization|antenna_diodes_count',k) or re.search('max_(?:cap|slew|fanout)|unconstrained|(?:setup|hold)__ws__corner:',k):
+                  print('Measured',k,v)
+          reports=sorted(sta.glob('*/checks.rpt'))
+          assert {r.parent.name for r in reports}=={'nom_fast_1p32V_m40C','nom_typ_1p20V_25C','nom_slow_1p08V_125C'}
+          for r in reports:
+              constraints=(r.parent/'resolved.sdc').read_bytes()
+              assert b'set_max_fanout 8.0000 [current_design]' in constraints
+              print("Limits",r.parent.name,hashlib.sha256(constraints).hexdigest())
+              raw=r.read_bytes()
+              print('Check rows',r,len(raw),hashlib.sha256(raw).hexdigest(),raw.count(b'VIOLATED'),repr(raw[:125]))
+              print("Files",sorted(f.name for f in r.parent.glob('*.rpt')))
+              for f in r.parent.glob('*.rpt'):
+                  if f.name.startswith(('setup','max','unconstrained','check_setup')):
+                      print('Evidence',f.name,f.stat().st_size,[l.strip()[:96] for l in f.read_text(errors='replace').splitlines() if re.search('time borrowed|slack |unconstrained endpoint',l)][:3])
+              if os.environ['LENGTH']=='300':
+                  assert b'VIOLATED' not in raw
+          repair,=root.glob('*-openroad-repairdesignpostgrt')
+          assert json.loads((repair/'config.json').read_text())['GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH']==int(os.environ['LENGTH'])
           for d in sorted(Path('.').glob('*-openroad-resizertimingpostcts')):
               for log in d.glob("*.log"):
                   for l in log.read_text(errors="replace").splitlines():
