@@ -56,7 +56,7 @@ The [optimizer log](https://github.com/shiventaparia/EdgeWeave/actions/runs/4996
 
 * The [layout job](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246/job/154027576072) completed. [GDS_logs 17081919749](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246/artifacts/17081919749) showed zero router DRC errors, Magic DRC errors, LVS errors, critical disconnected pins and antenna violations. Diagnostic snapshot 17082948006 is separate from the official package.
 * [Regression](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246/job/154027576542) passed, including equivalence. [Official gate simulation](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246/job/154066808558) passed 1/1. [The routed comparison](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246/job/154066808515) passed 512 sequential fetches, overflow rejection, a jump to slot 255, reset, reload, 22,218 I²C cycles and the simulated 0111 → 1011 → 0111 sequence. Both gate jobs consumed [tt_submission 17083615755](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246/artifacts/17083615755).
-* [Tiny Tapeout precheck](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246/job/154066808585) is a separate check.
+* [Tiny Tapeout precheck](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246/job/154066808585) passed all 10 cases on package 17083615755. [XML verification](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246/job/154091000675) found zero failures, errors or skipped cases and zero items in all three KLayout DRC reports from artifact 17086357239.
 
 | Extracted corner | Setup WS (ns) | Hold WS (ns) | Fanout nets | Capacitance nets | Slew pins / nets |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -71,6 +71,12 @@ The [optimizer log](https://github.com/shiventaparia/EdgeWeave/actions/runs/4996
 | Original package ZIP | `58b6cd307e111f17331675d9ba91e0bfd41a7ee43809634945fa7f0d92778599` |
 | GDS | `cfd7757def6a36a02b8e22a1f3b758728a1eaa7eefae15a9ff930cda1c49b290` |
 | Gate netlist | `96faf9f46753ee31389410b4a45147c9570f425ed79c22c5324dd8162c2108c0` |
+
+### Shorter control paths in build #15
+
+[The build #14 span audit](https://github.com/shiventaparia/EdgeWeave/actions/runs/49982983251/job/154068258164) found that 725 of 14,403 screened signal nets reached farther than 300 µm. This included all 24 electrically violating nets. The estimate uses Manhattan distance from driver to farthest functional load at cell origins, excluding diodes and clocks. It is a placement proxy. Eight long word-enable paths crossed 988–1,149 µm.
+
+[Run 49983244782](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782) at `79fbef546788a34598612b1a79b68fc13a7677db` changes only the post-global-route design repair wire-length parameter from 0 to 300 µm. The clock, timing margins, electrical limits, placement and source RTL match #14. The purpose is to break long routes with repeaters, while checking the effects on area, antenna count, timing and behavior.
 
 ## Build ten results
 
