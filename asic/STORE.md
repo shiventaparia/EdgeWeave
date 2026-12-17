@@ -1,5 +1,11 @@
 # EdgeWeave IHP program store
 
+## Wiring in build #15
+
+The [#14 layout survey](https://github.com/shiventaparia/EdgeWeave/actions/runs/49982983251/job/154068258164) located all 24 electrical failures on nets reaching more than 300 µm from driver to functional load. That estimate used cell origins before accounting for wire detours. We set `GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH` to 300 µm and kept the feedback cells, placement seeds, logic and constraints from #14. This value controls repair after global routing. It does not guarantee every final segment is shorter than 300 µm.
+
+[OpenROAD](https://github.com/shiventaparia/EdgeWeave/actions/runs/50000345700/job/154124831482) inserted 1,454 buffers on 793 nets. Buffers split the load of a long wire among several drivers. Total routed wire length actually rose by 0.22%. The standard-cell area rose by 2.40% and the worst hold slack decreased to +0.0636 ns. The extracted reports show zero excessive fanout, capacitance or slew across the three measured corners. Setup met the 83.33 ns period with zero reported slack. [See the measured tradeoffs and artifact hashes](../BUILD_HISTORY.md#shorter-control-paths-in-build-15).
+
 ## Feedback path in build #14
 
 The timing optimizer added one `sg13cmos5l_dlygate4sd3_1` between each staging bit and its feedback selector in [build #12](https://github.com/shiventaparia/EdgeWeave/actions/runs/49968041651). [Build #14](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246) gives these 384 cells explicit names and initial locations. This change leaves the clocks, latch inputs and incoming write-data connections intact. The delay cell implements X = A. Its propagation delay matters for hold timing, and the final three-corner results are the relevant check.
