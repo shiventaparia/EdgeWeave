@@ -103,8 +103,11 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
         end
         wire [3:0] tap;
         // Place the feedback path beside its bank register in the IHP array.
-        wire next_bit;
-        sg13cmos5l_mux2_1 load_i(.A0(payload[bank][lane]), .A1(write_col[bank%COLUMNS][lane]),
+        // OpenROAD inserted this same delay on all 384 A0 paths in build 12.
+        // Model it before CTS. D, latch data and clock paths are unchanged.
+        wire next_bit, feedback;
+        (* keep *) sg13cmos5l_dlygate4sd3_1 feedback_i(.A(payload[bank][lane]), .X(feedback));
+        sg13cmos5l_mux2_1 load_i(.A0(feedback), .A1(write_col[bank%COLUMNS][lane]),
                                   .S(local_accept[lane/6]), .X(next_bit));
         sg13cmos5l_dfrbpq_1 data_i(.CLK(clk), .D(next_bit), .RESET_B(1'b1),
                                     .Q(payload[bank][lane]));
