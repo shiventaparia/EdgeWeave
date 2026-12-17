@@ -50,6 +50,28 @@ The [optimizer log](https://github.com/shiventaparia/EdgeWeave/actions/runs/4996
 
 [The next mapping experiment](https://github.com/shiventaparia/EdgeWeave/actions/runs/49968284816) explicitly places one such non-inverting delay cell on each feedback path. It retains the regional distribution and synchronous PC reset of #13. The bank depth, latency, physical interface and 12 MHz target are unchanged. The flow still runs setup and hold repair, including the 0.1 ns post-CTS hold optimization margin. The [SAT test](https://github.com/shiventaparia/EdgeWeave/actions/runs/49968298133) models the cell's Boolean function. The extracted check must establish the physical effect.
 
+### Build #14 results
+
+[Run 49970583246](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246) used `da983d6ef812c3cb1f196b34897a0643e1373815`. The [CTS audit](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970442251/job/154027103055) verified 384 feedback delays at the selector inputs. Its placement replay matched all 89 control locations using Python 3.11.18, after a different runner default changed two choices. The starting map had 11,805 unique sites. The [diagnostic journal](https://github.com/shiventaparia/EdgeWeave/actions/runs/49982714624/job/154067378007) measured about 690 seconds in post-CTS optimization. The optimizer reported 151 initial hold endpoints and inserted 220 hold buffers in addition to the explicit cells. Build #13 had 535 endpoints and added 608 buffers. The hold margin remained 0.1 ns.
+
+* The [layout job](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246/job/154027576072) completed. [GDS_logs 17081919749](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246/artifacts/17081919749) showed zero router DRC errors, Magic DRC errors, LVS errors, critical disconnected pins and antenna violations. Diagnostic snapshot 17082948006 is separate from the official package.
+* [Regression](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246/job/154027576542) passed, including equivalence. [Official gate simulation](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246/job/154066808558) passed 1/1. [The routed comparison](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246/job/154066808515) passed 512 sequential fetches, overflow rejection, a jump to slot 255, reset, reload, 22,218 I²C cycles and the simulated 0111 → 1011 → 0111 sequence. Both gate jobs consumed [tt_submission 17083615755](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246/artifacts/17083615755).
+* [Tiny Tapeout precheck](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246/job/154066808585) is a separate check.
+
+| Extracted corner | Setup WS (ns) | Hold WS (ns) | Fanout nets | Capacitance nets | Slew pins / nets |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fast | 0 | +0.1280 | 11 | 2 | 0 / 0 |
+| Typical | 0 | +0.3374 | 11 | 2 | 0 / 0 |
+| Slow | 0 | +0.6892 | 11 | 2 | 30 / 12 |
+
+[The extracted audit](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246/job/154066808490) used an 83.33 ns clock and 0.25 ns uncertainty. Setup and hold TNS were zero. Setup has no demonstrated positive margin. Electrical closure remains open on 24 distinct nets across corners. Worst reported fanout is 18 against 8 on `_2212_`, including ten diode loads. Worst capacitance is 0.312053 pF against 0.300000 pF on `_2182_`. Worst slew is 3.537742 ns against 2.507400 ns on `_0551_`.
+
+| File | SHA-256 |
+| --- | --- |
+| Original package ZIP | `58b6cd307e111f17331675d9ba91e0bfd41a7ee43809634945fa7f0d92778599` |
+| GDS | `cfd7757def6a36a02b8e22a1f3b758728a1eaa7eefae15a9ff930cda1c49b290` |
+| Gate netlist | `96faf9f46753ee31389410b4a45147c9570f425ed79c22c5324dd8162c2108c0` |
+
 ## Build ten results
 
 [Run 49723182697](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697) built [65bade4](https://github.com/shiventaparia/EdgeWeave/commit/65bade4). The interface remains eight pins and a 256 x 24-bit program store. The ASIC uses 16 banks in an 8x4 Tiny Tapeout footprint at 12 MHz. The FPGA uses the original synchronous array.
