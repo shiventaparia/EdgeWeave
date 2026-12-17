@@ -23,11 +23,19 @@ jobs:
         with:
           name: mapped-def
           path: mapped
-          run-id: 49854240396
+          run-id: 49968284816
           github-token: ${{ github.token }}
       - name: Recompute tie and control locations and read regression evidence
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 asic/remap_store.py mapped
-          gh api --allow-escape-sequences repos/shiventaparia/EdgeWeave/actions/jobs/153643416820/logs | grep -E 'PASS (wrapper|IHP|board)' | cut -c1-156 || true
+          python3 asic/remap_store.py mapped | tee measured.txt
+          diff <(grep '^seed ' mapped/placement-result.txt) <(grep '^seed ' measured.txt)
+          mkdir -p test-capture/runs/wokwi/35-openroad-cts
+          cd test-capture
+          printf '%s\n' '{"metrics":{"route__drc_errors":0}}' >runs/wokwi/35-openroad-cts/state_out.json
+          python3 ../asic/capture_stages.py
+          grep -q '35-openroad-cts' layout-diagnostics/stages.txt
+          grep -q 'route__drc_errors' layout-diagnostics/35-openroad-cts.json
+          cd ..
+          gh api --allow-escape-sequences repos/shiventaparia/EdgeWeave/actions/jobs/154020037209/logs | grep -E 'PASS (wrapper|IHP|board|pin store)' | cut -c1-156 || true
