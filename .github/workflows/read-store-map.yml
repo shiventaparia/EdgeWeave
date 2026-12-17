@@ -25,10 +25,14 @@ jobs:
           path: mapped
           run-id: 49968284816
           github-token: ${{ github.token }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
       - name: Recompute tie and control locations and read regression evidence
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          python3 -V
           python3 asic/remap_store.py mapped | tee measured.txt
           diff <(grep '^seed ' mapped/placement-result.txt) <(grep '^seed ' measured.txt)
           mkdir -p test-capture/runs/wokwi/35-openroad-cts
