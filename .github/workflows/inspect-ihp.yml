@@ -27,6 +27,25 @@ jobs:
           fi
           echo "Inspecting https://github.com/shiventaparia/EdgeWeave/actions/runs/$RUN"
           [[ "$RUN" =~ ^[0-9]+$ ]]
+          for number in 153382812609 153653740913; do
+            gh api --allow-escape-sequences "repos/shiventaparia/EdgeWeave/actions/jobs/$number/logs" > "$RUNNER_TEMP/audit-$number.log"
+            python3 - "$RUNNER_TEMP/audit-$number.log" <<'PY'
+          import re,sys,datetime
+          print("Job",sys.argv[1].split("-")[-1])
+          prior=None
+          for line in open(sys.argv[1],errors="replace"):
+              t=line[:19]
+              if not t.startswith("2026-"): continue
+              dt=datetime.datetime.fromisoformat(t)
+              label=re.search(r"─{4,} (.{2,120}?) ─+",line[29:])
+              if label or "##[error]" in line or "Hardened successfully" in line:
+                  if prior: print("Elapsed",int((dt-prior[0]).total_seconds()),prior[1],prior[0].isoformat())
+                  prior=(dt,label[1] if label else line[29:150].strip())
+              if re.search(r"ANT-000[12]|nom_(?:fast|slow|typ)_.*?│|^.*(?:hold|setup) (?:violat|slack)|Max (?:Slew|Capacitance)|Found .*violations|[Tt]imed out|timeout of",line[29:]):
+                  print("Measured",t,line[29:249].strip())
+          if prior: print("Final",prior)
+          PY
+          done
           if ! gh api "repos/shiventaparia/EdgeWeave/actions/runs/$RUN/artifacts" --jq '.artifacts[].name' | grep -Fxq GDS_logs; then
             job=$(gh api "repos/shiventaparia/EdgeWeave/actions/runs/$RUN/jobs" --jq '.jobs[] | select(.name=="gds") | .id')
             [[ "$job" =~ ^[0-9]+$ ]]
