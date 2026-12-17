@@ -52,9 +52,9 @@ for old, new in [('"PL_TARGET_DENSITY_PCT": 60', '"PL_TARGET_DENSITY_PCT": 42'),
 import json
 from placement import locations, place_reset_ties, place_controls
 settings = settings.replace('"PL_TARGET_DENSITY_PCT": 42',
-                            '"MANUAL_GLOBAL_PLACEMENTS": ' + json.dumps(locations()) +
+                            '"MANUAL_GLOBAL_PLACEMENTS": ' + json.dumps(place_controls(place_reset_ties(locations()))) +
                             ',\n  "PL_TARGET_DENSITY_PCT": 42')
-assert len(json.loads(settings)["MANUAL_GLOBAL_PLACEMENTS"]) == 11332
+assert len(json.loads(settings)["MANUAL_GLOBAL_PLACEMENTS"]) == 11805
 config.write_text(settings)
 for p in [target/"test"/"tb.v",target/"test"/"Makefile"]:
     t=p.read_text().replace("tt_um_example user_project","tt_um_edgeweave user_project")
