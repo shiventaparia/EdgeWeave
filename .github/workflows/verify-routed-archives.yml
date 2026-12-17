@@ -1,0 +1,75 @@
+name: Verify archived EdgeWeave layout evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [experiment/shorter-control-wires]
+    paths: ['.github/workflows/verify-routed-archives.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Retrieve original immutable archives and verify their SHA-256 digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/shiventaparia/EdgeWeave/actions/artifacts/17081919749/zip > reference.zip
+          gh api repos/shiventaparia/EdgeWeave/actions/artifacts/17090607735/zip > candidate.zip
+          gh api repos/shiventaparia/EdgeWeave/actions/artifacts/17090921847/zip > package.zip
+          sha256sum -c <<'SUMS'
+          dd107ba6e9d826cab4634773f9b3e9648b3db0f34fdce9bd992f076e0815fb4d  reference.zip
+          c62c4290b33dc6998a782fd86684cf74c373052edd1e50dd623cc2a09b630cf1  candidate.zip
+          aefe2e1a4af14c250981503d38e378a7105119c1e20923296ca121867527eefe  package.zip
+          SUMS
+      - name: Check source, netlist, GDS, negative control and extracted limits
+        run: |
+          python3 - <<'PY'
+          from asic.check_routed import CORNERS, read_evidence, evaluate
+          from difflib import unified_diff
+          import hashlib, json, zipfile
+
+          with zipfile.ZipFile("package.zip") as z:
+              ident = json.loads(z.read("tt_submission/commit_id.json"))
+              print(ident["commit"], ident["workflow_url"])
+              assert ident["commit"] == "79fbef546788a34598612b1a79b68fc13a7677db"
+              assert ident["workflow_url"] == "https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782"
+              for ext, expected in {
+                  "gds": "83a0132fad202db3020e6f1b8fbfc7f5e1af61c2caaa067475c2406b1f546327",
+                  "v": "1abd33783a193b759b895684529f6368c5910fb83bd1214094112aa42b3c89cf",
+              }.items():
+                  name = f"tt_submission/tt_um_edgeweave.{ext}"
+                  digest = hashlib.sha256(z.read(name)).hexdigest()
+                  print(name, digest)
+                  assert digest == expected
+              for name in z.namelist():
+                  if "spef" in name.lower() and not name.endswith("/"):
+                      print(name, hashlib.sha256(z.read(name)).hexdigest())
+
+          old, before = read_evidence("reference.zip")
+          new, after = read_evidence("candidate.zip")
+          for c in CORNERS:
+              a, b = before[c][0].splitlines(), after[c][0].splitlines()
+              changes = list(unified_diff(a,b,n=0))
+              print("SDC diff", c, len(changes), [line[:140] for line in changes[:12]])
+              def commands(lines):
+                  return [s.strip() for s in lines if s.strip() and not s.lstrip().startswith("#")]
+              assert commands(a) == commands(b)
+          issues = evaluate(old, before)
+          for key, n in (("fanout",11), ("cap",2), ("slew",30)):
+              assert f"design__max_{key}_violation__count__corner:nom_slow_1p08V_125C = {n}" in issues
+          print("Rejected #14 on its known fanout, capacitance and slew failures")
+          assert not evaluate(new, after)
+          for key, bad in (("route__drc_errors",1), ("design__lvs_error__count",1),
+                           ("antenna__violating__nets",1), ("timing__hold__ws__corner:" + CORNERS[0],-0.001),
+                           ("timing__setup__ws__corner:" + CORNERS[1],None)):
+              assert evaluate({**new, key: bad}, after) == [key + (" missing or invalid" if bad is None else f" = {bad}")]
+          print("Synthetic bad inputs rejected")
+          PY
+          python3 asic/check_routed.py candidate.zip
