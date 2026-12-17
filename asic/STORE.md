@@ -1,12 +1,18 @@
 # EdgeWeave IHP program store
 
+## Feedback path in build #14
+
+The timing optimizer added one `sg13cmos5l_dlygate4sd3_1` between each staging bit and its feedback selector in [build #12](https://github.com/shiventaparia/EdgeWeave/actions/runs/49968041651). [Build #14](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246) gives these 384 cells explicit names and initial locations. This change leaves the clocks, latch inputs and incoming write-data connections intact. The delay cell implements X = A. Its propagation delay matters for hold timing, and the final three-corner results are the relevant check.
+
+The [CTS audit](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970442251/job/154027103055) verifies every feedback cell type and A0 connection. Each staging register drives two data buffers and one feedback delay. The new initial map has 11,332 named sites, 384 register reset ties and 89 generated control positions. Use Python 3.11 for `asic/remap_store.py` to reproduce the recorded grid choices. In the initial replay using the runner default, two control coordinates differed. With the mapping job's Python 3.11.18, all 89 positions reproduced.
+
 ## Regional tree experiment
 
 [Build #13](https://github.com/shiventaparia/EdgeWeave/actions/runs/49863334045) uses 16 banks with 16 words per bank, 24 bits per word and the same APPEND, COMMIT and RUN interface. The FPGA array is unchanged. On the ASIC each staging output drives its own feedback selector and two buffers. Each buffer drives eight latch D inputs. Address and incoming data bits first reach a central driver, split across the two halves of the array, then feed the columns. Local enables and read-select signals are distributed to groups of six lanes. These stages are combinational. There are no extra loader or fetch cycles.
 
 The PC has nine bits so that incrementing 255 can reach 256 and cause a safe stop. A dedicated two-input mux presents zero to each D input during synchronous reset. [Replaying the archived designs](https://github.com/shiventaparia/EdgeWeave/actions/runs/49877593266) showed the same correct word at address zero in builds #10 and #12. At the first falling edge the PC was 000000000 in #10 and x0000000x in #12. The final gates before bits 0 and 8 were NAND2 in #10 and A21O and A22OI respectively in #12. The [reset experiment](https://github.com/shiventaparia/EdgeWeave/actions/runs/49853296828) qualified only the PC inputs in a diagnostic copy. The implementation uses the dedicated reset muxes in the source design.
 
-[The mapping audit](https://github.com/shiventaparia/EdgeWeave/actions/runs/49863012044) measured three loads per staging bit before routing. The placement generator now seeds 10,948 named cells, 384 reset ties and 82 additional controls. The final 11,414 locations are starting points. Actual load counts include the effects of routing and antenna repair. The configured fanout limit is eight. The payload exclusion has been removed, and post-global-route repair is enabled. See [build history](../BUILD_HISTORY.md#store-distribution-experiment) for results and limitations.
+[The mapping audit](https://github.com/shiventaparia/EdgeWeave/actions/runs/49863012044) measured three loads per staging bit before routing. Build #13 seeded 10,948 named cells, 384 reset ties and 82 additional controls. The final 11,414 locations are starting points. Actual load counts include the effects of routing and antenna repair. The configured fanout limit is eight. The payload exclusion has been removed, and post-global-route repair is enabled. See [build history](../BUILD_HISTORY.md#store-distribution-experiment) for results and limitations.
 
 ## Earlier layouts
 
