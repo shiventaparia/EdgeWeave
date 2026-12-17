@@ -73,4 +73,24 @@ jobs:
               print("OVR",net,checks,desc(n),"diodes",len(nets[net])-len(loads)-1,"src",classify(net,4)[:185])
               print("SINK",net," ".join(desc(a) for a in loads))
           print("Total",len(bad))
+          for d in Path('.').glob('*-openroad-repairdesignpostgrt'):
+              cfg=json.loads((d/'config.json').read_text())
+              print('Repair settings',[(k,v) for k,v in cfg.items() if k.startswith('GRT_DESIGN_REPAIR_')])
+              for log in d.glob("*.log"):
+                  for line in log.read_text(errors='replace').splitlines():
+                      if "RSZ-00" in line or "repair_design " in line:
+                          print('Repair',line[:165])
+          spans={}
+          for net,n in source.items():
+              if n not in cells or "clk" in net or "write_phase" in net: continue
+              _,x,y=cells[n]
+              sinks=[cells[q][1:] for q,k in nets[net] if q in cells and q!=n and not q.startswith("ANTENNA")]
+              if not sinks: continue
+              far=max(abs(x-xx)+abs(y-yy) for xx,yy in sinks)
+              spans[net]=far
+              if net in bad: print('Reach',net,far,sorted(bad[net]))
+          for threshold in (250,300,350,400,450,500,550,600):
+              long=[net for net,span in spans.items() if span>threshold]
+              print("Screen",threshold,len(long),'of',len(spans),sum(net in bad for net in long),"of",len(bad),"misses",sorted(bad.keys()-set(long)))
+
           PY
