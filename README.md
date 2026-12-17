@@ -1,6 +1,6 @@
 # EdgeWeave
 
-**Experimental branch** · [Regional layout #13](https://github.com/shiventaparia/EdgeWeave/actions/runs/49863334045) · [Full-depth pin tests](VERIFICATION_PLAN.md#checking-all-program-addresses-through-the-pins) · [Design and evidence](BUILD_HISTORY.md#store-distribution-experiment). Build #12 failed gate simulation and is excluded. The results below refer to stable build #10 unless otherwise identified.
+**Experimental branch** · [Feedback layout #14](https://github.com/shiventaparia/EdgeWeave/actions/runs/49970583246) · [Full-depth pin tests](VERIFICATION_PLAN.md#checking-all-program-addresses-through-the-pins) · [Design and evidence](BUILD_HISTORY.md#store-distribution-experiment). Build #12 failed gate simulation. Build #13 timed out during DRC. The results below refer to stable build #10 unless otherwise identified.
 
 [![IHP layout and checks](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml/badge.svg?branch=main)](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml) | [Stable build #10](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697) | [Previous builds and failure analysis](BUILD_HISTORY.md)
 
