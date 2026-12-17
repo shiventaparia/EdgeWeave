@@ -44,6 +44,8 @@ for old, new in [('"PL_TARGET_DENSITY_PCT": 60', '"PL_TARGET_DENSITY_PCT": 42'),
                   '  "MAX_FANOUT_CONSTRAINT": 8,\n'
                   # Check and resize the remaining long control paths using global RC.
                   '  "RUN_POST_GRT_DESIGN_REPAIR": true,\n'
+                  # All 24 violating nets in build 14 crossed the 300 um span screen.
+                  '  "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH": 300,\n'
                   # Reserve local escape tracks for detailed routing on M2/M3.
                   '  "GRT_LAYER_ADJUSTMENTS": [0.30, 0.40, 0.30, 0.20]')]:
     if settings.count(old) != 1:
