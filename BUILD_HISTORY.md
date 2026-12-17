@@ -33,6 +33,23 @@ The first instruction 0x100101 reached memory intact. [The selector trace](https
 
 [The saved CTS inspection](https://github.com/shiventaparia/EdgeWeave/actions/runs/49863012044/job/153652607470) confirmed 22,218 matching I²C cycles for the mapped design, all staging fanouts at three, and 768 branches at eight. The 384 tie names start at suffix 204. The 82 additional control seeds reduce estimated peak crossings from 688 to 662. [Official run 13](https://github.com/shiventaparia/EdgeWeave/actions/runs/49863334045) uses 11,414 placements at commit bad68409eecebbecbf57694d3be2f0c62fd01f81.
 
+### Why #13 timed out
+
+[The terminal log](https://github.com/shiventaparia/EdgeWeave/actions/runs/49886101945/job/154018202735) shows zero global overflow, zero final detailed-routing violations and GDS stream-out in Magic and KLayout. OpenROAD's last antenna check reported zero nets and pins. The official action timed out 894 seconds into design-rule checks at 23:32 UTC on December 16. No submission package, complete extracted reports, DRC result or LVS result survived. The precheck and gate jobs were skipped. The RTL and proof regression passed. A stream-out message alone cannot verify a GDS file.
+
+| [Measured step](https://github.com/shiventaparia/EdgeWeave/actions/runs/49967823340/job/154018512891) | #12 seconds | #13 seconds |
+| --- | ---: | ---: |
+| Post-CTS timing optimization | 14,016 | 17,620 |
+| Detailed routing | 1,054 | 884 |
+| Post-route STA | 223 | 344 |
+| Design-rule checks | 3,160 | 894 before timeout |
+
+The [optimizer log](https://github.com/shiventaparia/EdgeWeave/actions/runs/49967906579/job/154018793585) shows no setup violations before hold repair. [The archived comparison](https://github.com/shiventaparia/EdgeWeave/actions/runs/49968041651/job/154019264136) found 535 hold endpoints and 608 hold buffers inserted in #13. Build #12 used 574 delay cells for hold repair. In #12, every one of the 384 staging feedback paths acquired a single `sg13cmos5l_dlygate4sd3_1` on the A0 input of the load selector. None was added to the 384 A1 inputs or 6,144 latch D inputs.
+
+### Moving repeated feedback repair before CTS
+
+[The next mapping experiment](https://github.com/shiventaparia/EdgeWeave/actions/runs/49968284816) explicitly places one such non-inverting delay cell on each feedback path. It retains the regional distribution and synchronous PC reset of #13. The bank depth, latency, physical interface and 12 MHz target are unchanged. The flow still runs setup and hold repair, including the 0.1 ns post-CTS hold optimization margin. The [SAT test](https://github.com/shiventaparia/EdgeWeave/actions/runs/49968298133) models the cell's Boolean function. The extracted check must establish the physical effect.
+
 ## Build ten results
 
 [Run 49723182697](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697) built [65bade4](https://github.com/shiventaparia/EdgeWeave/commit/65bade4). The interface remains eight pins and a 256 x 24-bit program store. The ASIC uses 16 banks in an 8x4 Tiny Tapeout footprint at 12 MHz. The FPGA uses the original synchronous array.
