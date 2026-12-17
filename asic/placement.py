@@ -19,6 +19,9 @@ def locations():
         for lane in range(24):
             name = f"banks[{bank}].lanes[{lane}]"
             x = left + 20 + lane*16
+            # Leave the address and enable drivers in row 16 undisturbed.
+            r = 16 if lane % 6 in (0, 4, 5) else 10
+            place(name + ".feedback_i", x, bottom+r*3.78)
             place(name + ".load_i", x, bottom + 18*3.78)
             place(name + ".data_i", x, bottom + 19*3.78)
             for group in range(4):
@@ -49,7 +52,7 @@ def locations():
         place(f"trunks[{i}].root_i", x+428, y)
         for half in range(2):
             place(f"trunks[{i}].regions[{half}].branch_i", x+856*half, y)
-    assert len(cells) == len({tuple(c["location"]) for c in cells.values()}) == 10948
+    assert len(cells) == len({tuple(c["location"]) for c in cells.values()}) == 11332
     return cells
 
 
@@ -66,7 +69,7 @@ def place_reset_ties(cells):
         name = f"{reg}_{index}"
         assert name not in cells
         cells[name] = {"location": [x, round(y + 3 * 3.78, 3)], "orientation": "N"}
-    assert len(cells) == len({tuple(c["location"]) for c in cells.values()}) == 11332
+    assert len(cells) == len({tuple(c["location"]) for c in cells.values()}) == 11716
     return cells
 
 
@@ -79,7 +82,7 @@ def place_controls(cells):
     # Grid includes tree rows. The search excludes occupied sites.
     free_rows = (0, 2, 6, 8, 9, 10, 12, 16, 26, 28, 29, 30, 32, 36, 38, 39, 40, 41, 42, 43)
     bins = Counter()
-    assert len(cells) == 11332
+    assert len(cells) == 11716
     with Path(__file__).with_name("control_placement.csv").open(encoding="ascii", newline="") as f:
         for item in csv.DictReader(f):
             name = item["instance"]
