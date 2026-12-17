@@ -41,7 +41,7 @@ jobs:
           assert cfg["GRT_LAYER_ADJUSTMENTS"] == [0.30, 0.40, 0.30, 0.20]
           assert cfg["CTS_APPLY_NDR"] == "root_only"
           seeds = cfg["MANUAL_GLOBAL_PLACEMENTS"]
-          assert len(seeds) == len({tuple(p["location"]) for p in seeds.values()}) == 10948
+          assert len(seeds) == len({tuple(p["location"]) for p in seeds.values()}) == 11332
           assert sum(n.endswith(".drive_i") for n in seeds) == 768
           assert sum(n.endswith(".data_i") for n in seeds) == 384
           assert "begin : banks" in pathlib.Path("src/edgeweave.v").read_text()
@@ -54,14 +54,14 @@ jobs:
       - name: Check prepared IHP wrapper against reference before layout
         run: |
           cd "$RUNNER_TEMP"
-          curl -fsSL https://github.com/TinyTapeout/iverilog/releases/download/v13.0/iverilog_13.0-1_amd64.deb -o "$RUNNER_TEMP/iv.deb"
+          curl --retry 3 -fsSL https://github.com/TinyTapeout/iverilog/releases/download/v13.0/iverilog_13.0-1_amd64.deb -o "$RUNNER_TEMP/iv.deb"
           dpkg-deb -x "$RUNNER_TEMP/iv.deb" "$RUNNER_TEMP/iv"
           export PATH="$RUNNER_TEMP/iv/usr/bin:$PATH"
           base=$(dirname "$(find "$RUNNER_TEMP/iv" -name ivl -type f -print -quit)")
           test -x "$base/ivl"
           export IVL_BASE="$base"
           for kind in udp stdcell; do
-            curl -fsSL "https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/e73adb4045731ddec21634146d536380057f6a26/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog/sg13cmos5l_$kind.v" -o "$kind.v"
+            curl --retry 3 -fsSL "https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/e73adb4045731ddec21634146d536380057f6a26/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog/sg13cmos5l_$kind.v" -o "$kind.v"
           done
           sha256sum -c <<'SUMS'
           5491a3edf7468792b5222e7abe057e0583a407c01b2086d4fd44a55b6cf88055  udp.v
@@ -101,7 +101,7 @@ jobs:
           PY
           ./tt/tt_tool.py --harden --pdk ihp-sg13cmos5l
           ls runs/wokwi/*-openroad-cts/
-          python3 asic/remap_store.py runs/wokwi
+          python3 asic/remap_store.py runs/wokwi | tee placement-result.txt
       - name: Replay the mapped design before spending time routing
         run: |
           export PATH="$RUNNER_TEMP/iv/usr/bin:$PATH"
@@ -119,6 +119,7 @@ jobs:
         with:
           name: mapped-def
           path: |
+            placement-result.txt
             runs/wokwi/*/*.def
             runs/wokwi/*-openroad-cts/*.v
           retention-days: 3
