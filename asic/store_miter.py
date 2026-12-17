@@ -16,6 +16,7 @@ tail = new[new.index("  task halt;"):].replace(chr(96)+"undef EW_PC\n","")
 assert re.sub(r"`EW_PC\(([^)]+)\)",r"pc<=\1;",tail)==old[old.index("  task halt;"):]
 assert "always @(posedge clk) pc <= pc_d;" in new
 print("""
+module sg13cmos5l_dlygate4sd3_1(input A, output X); assign X=A; endmodule
 module sg13cmos5l_buf_8(input A, output X); assign X=A; endmodule
 module sg13cmos5l_buf_2(input A, output X); assign X=A; endmodule
 module sg13cmos5l_buf_4(input A, output X); assign X=A; endmodule
