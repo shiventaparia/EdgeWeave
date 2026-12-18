@@ -50,16 +50,65 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
     end
   end
 
-  genvar bank, w, b, lane, group;
+  // Route copies only. No extra cycle or change to the write gate.
+  wire [23:0] local_data [0:2*BANKS-1];
+  localparam COLUMNS = BANKS < 4 ? BANKS : 4;
+  wire [23:0] write_col [0:COLUMNS-1];
+  wire [3:0] addr_col [0:COLUMNS-1];
+  // One trunk per signal drives two regional branches, then adjacent columns.
+  wire [27:0] trunk;
+  wire [27:0] region [0:1];
+  wire [27:0] source_bus = {pc[3:0],incoming};
+  genvar bank, w, b, lane, group, col, bitno, slice, sel, half;
   generate
+    for (bitno=0; bitno<28; bitno=bitno+1) begin : trunks
+      (* keep *) sg13cmos5l_buf_8 root_i(.A(source_bus[bitno]), .X(trunk[bitno]));
+      for (half=0; half<2; half=half+1) begin : regions
+        (* keep *) sg13cmos5l_buf_8 branch_i(.A(trunk[bitno]), .X(region[half][bitno]));
+      end
+    end
+    for (col=0; col<COLUMNS; col=col+1) begin : columns
+      for (bitno=0; bitno<24; bitno=bitno+1) begin : inputs_i
+        (* keep *) sg13cmos5l_buf_4 bus_i(.A(region[col/2][bitno]), .X(write_col[col][bitno]));
+      end
+      for (sel=0; sel<4; sel=sel+1) begin : addr_i
+        (* keep *) sg13cmos5l_buf_4 pc_i(.A(region[col/2][24+sel]), .X(addr_col[col][sel]));
+      end
+    end
     for (bank=0; bank<BANKS; bank=bank+1) begin : banks
       wire accept = append && (length >> BANK_BITS) == bank;
+      wire accept_tree;
+      (* keep *) sg13cmos5l_buf_4 accept_i(.A(accept), .X(accept_tree));
+      wire [3:0] local_accept;
+      wire [3:0] bank_pc;
+      wire [3:0] slice_pc [0:3];
+      wire [1:0] group_pc [0:15];
+      for (sel=0; sel<4; sel=sel+1) begin : roots
+        (* keep *) sg13cmos5l_buf_2 pc_i(.A(addr_col[bank%COLUMNS][sel]), .X(bank_pc[sel]));
+      end
+      for (slice=0; slice<4; slice=slice+1) begin : slices
+        (* keep *) sg13cmos5l_buf_2 enable_i(.A(accept_tree), .X(local_accept[slice]));
+        for (sel=0; sel<4; sel=sel+1) begin : addr_i
+          (* keep *) sg13cmos5l_buf_2 pc_i(.A(bank_pc[sel]), .X(slice_pc[slice][sel]));
+        end
+        for (group=0; group<4; group=group+1) begin : rows
+          for (sel=0; sel<2; sel=sel+1) begin : addr_i
+            (* keep *) sg13cmos5l_buf_2 pc_i(.A(slice_pc[slice][sel]), .X(group_pc[4*slice+group][sel]));
+          end
+        end
+      end
       for (lane=0; lane<24; lane=lane+1) begin : lanes
+        for (half=0; half<2; half=half+1) begin : halves
+          (* keep *) sg13cmos5l_buf_2 drive_i(.A(payload[bank][lane]), .X(local_data[2*bank+half][lane]));
+        end
         wire [3:0] tap;
         // Place the feedback path beside its bank register in the IHP array.
-        wire next_bit;
-        sg13cmos5l_mux2_1 load_i(.A0(payload[bank][lane]), .A1(incoming[lane]),
-                                  .S(accept), .X(next_bit));
+        // OpenROAD inserted this same delay on all 384 A0 paths in build 12.
+        // Model it before CTS. D, latch data and clock paths are unchanged.
+        wire next_bit, feedback;
+        (* keep *) sg13cmos5l_dlygate4sd3_1 feedback_i(.A(payload[bank][lane]), .X(feedback));
+        sg13cmos5l_mux2_1 load_i(.A0(feedback), .A1(write_col[bank%COLUMNS][lane]),
+                                  .S(local_accept[lane/6]), .X(next_bit));
         sg13cmos5l_dfrbpq_1 data_i(.CLK(clk), .D(next_bit), .RESET_B(1'b1),
                                     .Q(payload[bank][lane]));
         // Keep each read tree with its four local groups of four rows.
@@ -67,10 +116,10 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
           localparam BASE = bank*16 + group*4;
           sg13cmos5l_mux4_1 pick_i(.A0(mem[BASE][lane]), .A1(mem[BASE+1][lane]),
                                    .A2(mem[BASE+2][lane]), .A3(mem[BASE+3][lane]),
-                                   .S0(pc[0]), .S1(pc[1]), .X(tap[group]));
+                                   .S0(group_pc[4*(lane/6)+group][0]), .S1(group_pc[4*(lane/6)+group][1]), .X(tap[group]));
         end
         sg13cmos5l_mux4_1 read_i(.A0(tap[0]), .A1(tap[1]), .A2(tap[2]), .A3(tap[3]),
-                                 .S0(pc[2]), .S1(pc[3]), .X(bank_read[bank][lane]));
+                                 .S0(slice_pc[lane/6][2]), .S1(slice_pc[lane/6][3]), .X(bank_read[bank][lane]));
       end
     end
     for (w=0; w<(1<<ADDR_BITS); w=w+1) begin : words
@@ -78,10 +127,45 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
       sg13cmos5l_lgcp_1 gate_i(.CLK(clk), .GATE(pending && row == w[ADDR_BITS-1:0]),
                                .GCLK(write_phase));
       for (b=0; b<24; b=b+1) begin : bits
-        sg13cmos5l_dlhq_1 bit_i(.GATE(write_phase), .D(payload[w >> BANK_BITS][b]), .Q(mem[w][b]));
+        sg13cmos5l_dlhq_1 bit_i(.GATE(write_phase), .D(local_data[w >> 3][b]), .Q(mem[w][b]));
       end
     end
   endgenerate
+`endif
+
+  // The ASIC PC has an explicit synchronous reset at its D inputs.
+  // Preserve the original sequential assignments for the FPGA.
+`ifdef EDGEWEAVE_IHP
+  `define EW_PC(value) begin end
+  reg [8:0] pc_next;
+  wire [8:0] pc_d;
+  always @* begin
+    pc_next = pc;
+    if (!busy) begin
+      if (request && parser != LOAD_WORD && parser != LOAD_OD && h_data == 3 && committed) pc_next = 0;
+    end else if (!stop_now && budget != 0 && delay_left == 0 && pc < length) begin
+      case (op[23:20])
+        1: if (!(|(drive_oe & drive_data & od))) pc_next = pc + 1'b1;
+        2,4,5: pc_next = pc + 1'b1;
+        3: if (op[15:0]!=0 && in_s[op[19:17]]==op[16]) pc_next = pc + 1'b1;
+        6: pc_next = loop_count>1 ? {1'b0,op[7:0]} : pc + 1'b1;
+        7: pc_next = ((op[8] ? samples[0] : in_s[op[19:17]]) == op[16]) ?
+                     {1'b0,op[7:0]} : pc + 1'b1;
+        8: pc_next = {1'b0,op[7:0]};
+        default: pc_next = pc;
+      endcase
+    end
+  end
+  genvar pc_bit;
+  generate
+    for (pc_bit=0; pc_bit<9; pc_bit=pc_bit+1) begin : fetch_address
+      (* keep *) sg13cmos5l_mux2_1 clear_i(.A0(1'b0), .A1(pc_next[pc_bit]),
+                                           .S(rst_n), .X(pc_d[pc_bit]));
+    end
+  endgenerate
+  always @(posedge clk) pc <= pc_d;
+`else
+  `define EW_PC(value) pc <= value;
 `endif
 
   task halt;
@@ -99,7 +183,7 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
 
   always @(posedge clk) begin
     if (!rst_n) begin
-      h_ack<=0; parser<=IDLE; parts<=0; shift<=0; length<=0; pc<=0;
+      h_ack<=0; parser<=IDLE; parts<=0; shift<=0; length<=0; `EW_PC(0)
       loading<=0; committed<=0; od<=0; loop_count<=0; samples<=0;
       budget<=0; wait_left<=0; halt(0);
     end else begin
@@ -129,7 +213,7 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
               2: if (loading && length!=0) begin committed<=1; loading<=0; status<=0; end
                  else status<=4'd6;
               3: if (committed) begin
-                   busy<=1; status<=0; pc<=0; budget<=WATCHDOG; samples<=0;
+                   busy<=1; status<=0; `EW_PC(0) budget<=WATCHDOG; samples<=0;
                    loop_count<=0; waiting<=0; delay_left<=0; pad_oe<=0; pad_out<=0;
                  end else status<=4'd6;
               4: begin parser<=LOAD_OD; parts<=0; end
@@ -149,16 +233,16 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
           else case (op[23:20])
             0: halt(op[0] ? 4'd8 : 4'd1);
             1: if (|(drive_oe & drive_data & od)) halt(4'd3);
-               else begin pad_oe<=drive_oe; pad_out<=drive_data; pc<=pc+1'b1; end
+               else begin pad_oe<=drive_oe; pad_out<=drive_data; `EW_PC(pc+1'b1) end
             2: begin
                  delay_left <= (op[15:0]==0) ? 16'd0 : op[15:0]-1'b1;
-                 pc<=pc+1'b1;
+                 `EW_PC(pc+1'b1)
                end
             3: begin
                  // Exactly N observations; match wins on last eligible sample.
                  if (op[15:0]==0) halt(4'd5);
                  else if (in_s[op[19:17]]==op[16]) begin
-                   pc<=pc+1'b1; waiting<=0;
+                   `EW_PC(pc+1'b1) waiting<=0;
                  end else if ((!waiting && op[15:0]==1) || (waiting && wait_left==1))
                    halt(4'd2);
                  else begin
@@ -166,17 +250,18 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
                    wait_left<=waiting ? wait_left-1'b1 : op[15:0]-1'b1;
                  end
                end
-            4: begin samples<={samples[6:0],in_s[op[19:17]]}; pc<=pc+1'b1; end
-            5: begin loop_count<=op[7:0]; pc<=pc+1'b1; end
-            6: if (loop_count>1) begin loop_count<=loop_count-1'b1; pc<=op[7:0]; end
-               else begin loop_count<=0; pc<=pc+1'b1; end
-            7: if ((op[8] ? samples[0] : in_s[op[19:17]])==op[16]) pc<=op[7:0];
-               else pc<=pc+1'b1;
-            8: pc<=op[7:0];
+            4: begin samples<={samples[6:0],in_s[op[19:17]]}; `EW_PC(pc+1'b1) end
+            5: begin loop_count<=op[7:0]; `EW_PC(pc+1'b1) end
+            6: if (loop_count>1) begin loop_count<=loop_count-1'b1; `EW_PC(op[7:0]) end
+               else begin loop_count<=0; `EW_PC(pc+1'b1) end
+            7: if ((op[8] ? samples[0] : in_s[op[19:17]])==op[16]) `EW_PC(op[7:0])
+               else `EW_PC(pc+1'b1)
+            8: `EW_PC(op[7:0])
             default: halt(4'd5);
           endcase
         end
       end
     end
   end
+`undef EW_PC
 endmodule

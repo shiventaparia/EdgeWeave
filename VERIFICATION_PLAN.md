@@ -36,6 +36,32 @@ The testbenches scale time. Real pad timing, oscillator jitter and metastability
 
 For an independent post-freeze exercise, retain the final bitstream and ISA hashes before implementing 1-Wire reset/presence and a single externally powered DS18B20 Read ROM transaction. Check the ROM CRC on the host. Record timestamps, observed pad values and available output enables across program reloads. Measure capture resolution and rise time against the device timing windows. The current [presence checker](wire_scoreboard.py) covers synthetic waveforms only. [DS18B20 datasheet](https://www.analog.com/media/en/technical-documentation/data-sheets/DS18B20.pdf)
 
+## Checking all program addresses through the pins
+
+Run `python3 verify.py` for RTL. For a single self-contained gate netlist with its functional cell models, run `python3 verify.py --demo --netlist /path/to/design.v`. The [external test](sim/tb_store_pins.v) uses the top-level host handshake, data lines and output enables. It never inspects an internal register.
+
+1. Load 256 DRIVE instructions. Each address produces a different pair of output and enable bytes. Attempt a 257th APPEND and require status 6.
+2. Commit and run. Check each byte, enable mask, busy signal and status at every slot. After slot 255, require a stopped engine with status 5 and both output buses cleared. The program intentionally contains no HALT.
+3. Repeat with both bytes complemented, without an intervening reset.
+4. Jump directly to word 255 over 254 error halts. Reset while the last word drives the outputs. Check that RUN rejects the old image, then load a fresh successful HALT.
+
+[The archived comparison](https://github.com/shiventaparia/EdgeWeave/actions/runs/49885217051) passed on build #10 and the revised CTS netlist from run 49854240396. The negative control deliberately uses the unmodified, rejected #12 netlist. It must fail at the first slot with an unknown output. The test job requires this specific failure, and a successful negative control never qualifies the rejected design for use. The repaired CTS snapshot precedes final routing.
+
+[The separate proof run](https://github.com/shiventaparia/EdgeWeave/actions/runs/49885998457) checks loader and pad invariants with arbitrary fetched words and compares the ASIC store and next address to build #10. The open-drain mutation must produce a counterexample. The sweep assembles all 32,768 I²C address and register combinations. It does not simulate every assembled image.
+
+## Recheck the routed archives
+
+Build #15 ran its [pin comparison](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154122780528) inside the layout workflow. The job checks both the source SHA and the run URL in `commit_id.json` before simulation. The [independent archive check](https://github.com/shiventaparia/EdgeWeave/actions/runs/50000763702/job/154126222961) reads the original ZIPs and verifies their hashes. Its negative control must reject #14 on the measured fanout, capacitance and slew violations. It compares the active timing constraints across both builds, then requires #15 to pass. The synthetic tests also exercise the failure path for DRC, LVS, antenna, negative hold and missing setup data.
+
+To repeat the physical report check, download the original [GDS_logs ZIP](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/artifacts/17090607735). Keep the ZIP intact and run these commands from a checkout containing [the checker](asic/check_routed.py). It was added after the layout run.
+
+```sh
+echo 'c62c4290b33dc6998a782fd86684cf74c373052edd1e50dd623cc2a09b630cf1  GDS_logs.zip' | sha256sum -c - &&
+python3 asic/check_routed.py GDS_logs.zip
+```
+
+The checker reads the final manufacturability state, three extracted reports and their resolved constraints. It requires nonnegative setup and hold slack, zero total negative slack and no reported electrical or physical violations. The [Tiny Tapeout precheck, gate simulation and routed pin checks](BUILD_HISTORY.md#shorter-control-paths-in-build-15) are separate evidence. Functional simulation uses cell models without back-annotated delays.
+
 ## Post-layout tests
 
 1. Check the [official jobs](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml) for physical checks, extracted timing, precheck and the [reset and reload test](asic/test.py). Check setup and hold at all reported corners. A successful logic simulation alone cannot establish the maximum clock rate.

@@ -40,8 +40,12 @@ for old, new in [('"PL_TARGET_DENSITY_PCT": 60', '"PL_TARGET_DENSITY_PCT": 42'),
                   '  "GRT_RESIZER_SETUP_SLACK_MARGIN": 0.0'),
                  ('"GRT_ALLOW_CONGESTION": 1', '"GRT_ALLOW_CONGESTION": 0,\n'
                   '  "CTS_APPLY_NDR": "root_only",\n'
-                  # Repair runs before manual placement. Keep bank D buses intact.
-                  '  "RSZ_DONT_TOUCH_RX": "^core[.]payload",\n'
+                  # Match the library fanout limit during electrical repair.
+                  '  "MAX_FANOUT_CONSTRAINT": 8,\n'
+                  # Check and resize the remaining long control paths using global RC.
+                  '  "RUN_POST_GRT_DESIGN_REPAIR": true,\n'
+                  # All 24 violating nets in build 14 crossed the 300 um span screen.
+                  '  "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH": 300,\n'
                   # Reserve local escape tracks for detailed routing on M2/M3.
                   '  "GRT_LAYER_ADJUSTMENTS": [0.30, 0.40, 0.30, 0.20]')]:
     if settings.count(old) != 1:
@@ -52,7 +56,7 @@ from placement import locations, place_reset_ties, place_controls
 settings = settings.replace('"PL_TARGET_DENSITY_PCT": 42',
                             '"MANUAL_GLOBAL_PLACEMENTS": ' + json.dumps(place_controls(place_reset_ties(locations()))) +
                             ',\n  "PL_TARGET_DENSITY_PCT": 42')
-assert len(json.loads(settings)["MANUAL_GLOBAL_PLACEMENTS"]) == 10349
+assert len(json.loads(settings)["MANUAL_GLOBAL_PLACEMENTS"]) == 11805
 config.write_text(settings)
 for p in [target/"test"/"tb.v",target/"test"/"Makefile"]:
     t=p.read_text().replace("tt_um_example user_project","tt_um_edgeweave user_project")

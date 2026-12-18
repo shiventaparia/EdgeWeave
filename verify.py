@@ -156,6 +156,7 @@ def main():
             for bench in ("tb_store", "tb_capacity", "tb", "tb_buses", "tb_reload"):
                 simulate(directory, bench, netlist=args.netlist)
         if args.netlist:
+            simulate(directory, "tb_store_pins", netlist=args.netlist.resolve())
             simulate(directory, "tb_i2c_transfer", "-DTT_TOP", args=["+trace=rtl.txt"], quiet=True)
             simulate(directory, "tb_i2c_transfer", "-DTT_TOP", args=["+trace=gates.txt"],
                      netlist=args.netlist.resolve(), quiet=True)
@@ -169,7 +170,7 @@ def main():
         if args.demo:
             compare_i2c(directory, args.report)
             return
-        for name in ("tb_selftest", "tb", "tb_capacity", "tb_buses", "tb_i2c_transfer", "tb_reload"):
+        for name in ("tb_selftest", "tb_store_pins", "tb", "tb_capacity", "tb_buses", "tb_i2c_transfer", "tb_reload"):
             simulate(directory, name)
         compare_i2c(directory, args.report)
         for image, source in (("pulse", "pulse_lane1"), ("uart", "uart_a6_125m")):

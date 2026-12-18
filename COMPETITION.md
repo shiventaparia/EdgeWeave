@@ -1,0 +1,66 @@
+# EdgeWeave | When the right byte arrives on the wrong clock
+
+[Jane Street Protocol Emulator ASIC Competition](https://blog.janestreet.com/protocol-emulator-asic-competition/) · [Build #15](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782) · [Reproduce the experiment](README.md#replay-the-timing-experiment)
+
+Two I²C programs read the same register. Both return `0x4C`, finish on the same cycle and report success. One releases the clock a tick late. How would a test catch it?
+
+We built EdgeWeave to let software decide exactly when eight pins drive, release and sample a bus. That makes the timing of a program part of its observable behavior. A decoder that checks only the returned byte misses a change a real peripheral can see.
+
+## A smaller program with the same pin timing
+
+Our first register read used 242 of 256 words. Reading eight bits took eight copies of a six-instruction sequence. Replacing those 48 words with a counter, one copy and a loop saved 40 words. It also introduced a timing problem. Each loop instruction consumes a cycle.
+
+We charged that cycle to the next low phase of SCL. The initial counter load uses one tick of the first low phase. Each loop consumes one tick of the next, including the transition to the final NACK. Reducing the corresponding delay from 64 to 63 clocks preserves the edge positions.
+
+| Register read | Words | Free words | Host handshakes for the instruction stream |
+| --- | ---: | ---: | ---: |
+| Unrolled | 242 | 14 | 1,694 |
+| Counted loop | 202 | 54 | 1,414 |
+
+Each word needs one command and six nibbles. The host saves 280 handshakes. Execution time stayed the same in the seven cases we measured.
+
+We compared every cycle from RUN acknowledgment through the first idle cycle, including status, data, output enables and the observed bus. Output enables matter on an open-drain bus. If the target holds SCL low, the bus can look correct even while the controller forgets to release it.
+
+The two correct programs agreed for **22,218 cycles** across normal reads, clock stretching, three NACK positions and two stuck-clock cases. Then we deliberately moved one tick from the high phase into the low phase. The first mismatch appeared at cycle **3,719** of the unstretched read.
+
+```text
+SCL original  00000111111
+SCL shifted   00000011111
+                   ^
+```
+
+Run `python verify.py --demo --report edgeweave-trace.html` with Python 3.10+ and Icarus Verilog. Open the report and inspect that edge. The test requires the checker to catch the faulty program. These traces establish agreement for the [tested scenarios](VERIFICATION_PLAN.md), with no claim of equivalence for every possible target response.
+
+## Adding a protocol without changing the chip
+
+A host loads [24-bit instructions](RTL_CHECKPOINT.md#instruction-encoding) through a four-bit request/acknowledge interface. After COMMIT and RUN, the engine executes from its own memory. One instruction stream controls all eight lanes. A drive changes the value and enable masks together. A wait observes a synchronized input for a bounded number of clocks. Branches can depend on a live input or the last sampled bit.
+
+| Example | Who sets the pace? | What the program does |
+| --- | --- | --- |
+| [UART](examples/uart_rx.ew) | Local clock after the start edge | Delays to the sampling point and checks the stop bit |
+| [SPI](bus_examples.py) | Controller | Schedules data changes and sampling edges for all four modes |
+| [I²C](examples/i2c_reg_read.ew) | Controller and target | Releases SCL, waits for the observed rise and handles NACKs |
+| [PS/2](examples/ps2_rx.ew) | External device | Follows falling edges and checks odd parity in 27 words |
+
+PS/2 exposed a useful trick. The rolling sample register holds exactly one byte. Sampling a ninth bit would discard a data bit. Instead, we wrote two equal-length paths, one for even parity so far and one for odd. A sampled one switches paths. A zero stays on the same path. The **instruction address carries the parity bit**. After eight bits, a branch checks the parity input directly and preserves the payload.
+
+[One test](sim/tb_reload.v) loads UART transmit, UART receive and PS/2 receive consecutively on the same instance without reset. The receiver suite covers 256 PS/2 payloads, all eleven single-bit corruptions of one frame, incomplete frames and recovery. Odd parity still misses even numbers of bit errors.
+
+## What can go wrong
+
+- **A program never finishes.** A 1,200,000-cycle watchdog bounds a run to 100 ms at 12 MHz. A host stop can also release the outputs. [Control proofs](README.md#can-arbitrary-firmware-leave-a-pin-driven) use arbitrary fetched instructions. Removing the open-drain guard must produce a counterexample.
+- **An address wraps.** A nine-bit counter represents the address after slot 255. The [pin test](sim/tb_store_pins.v) checks all 256 slots twice, overflow, a direct jump to 255 and reset while driving. The ASIC uses sixteen banks of sixteen 24-bit words. A [SAT comparison](asic/store_miter.py) checks the store logic against the earlier implementation under ideal cell functions.
+- **The physical implementation changes behavior.** In [build #12](BUILD_HISTORY.md#why-22d9cb9-was-rejected), the first word was correct but two fetch-address bits stayed unknown. Reset and reload failed at 9,450 ns. Dedicated multiplexers now select zero at all nine program-counter inputs on synchronous reset.
+- **A passing layout still has overloaded nets.** Build #13 spent 17,620 seconds repairing timing after clock tree synthesis and timed out during DRC. We placed 384 recurring feedback delays up front. Build #14 passed the official jobs but left 24 distinct nets above electrical limits. All 24 reached beyond 300 µm in a placement survey. Using that threshold for global-route repair inserted 1,454 buffers on 793 nets. Standard-cell area increased 2.40% and minimum hold slack fell from +0.1280 to +0.0636 ns. [The final electrical checks](BUILD_HISTORY.md#shorter-control-paths-in-build-15) found zero remaining violations.
+
+## What the evidence supports
+
+[Source 79fbef5](https://github.com/shiventaparia/EdgeWeave/commit/79fbef546788a34598612b1a79b68fc13a7677db) produced the [8×4 IHP CMOS5L layout](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/artifacts/17090921847). Routing, Magic DRC, LVS and antenna checks were clean. [Precheck](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154143818956) passed all ten cases. The [gate test](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154122780477) and [routed pin comparison](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154122780528) used the same package.
+
+The extracted reports cover fast, typical and slow corners with nominal interconnect at 83.33 ns and 0.25 ns uncertainty. Worst setup slack is **0.0000 ns** with latch time borrowing. There is no demonstrated positive setup margin. Functional gate simulations used cell models without delay annotation. The [PYNQ-Z2 lab](fpga/LAB.md) is a procedure for future hardware measurements. We have no physical board or silicon results to report.
+
+A host must reload after power loss. Open-drain buses need external pull-ups. The two-stage synchronizer adds latency, and one instruction stream shares its timing budget across lanes. A new protocol must fit the 256-word store and the available cycles between edges.
+
+## Tools and AI disclosure
+
+We used AI assistance to develop and revise RTL, firmware, the assembler, tests, diagnostic scripts and documentation. The repository records the [failed attempts and their evidence](BUILD_HISTORY.md), including the checkers that rejected earlier designs. The [verification plan](VERIFICATION_PLAN.md) distinguishes software tests, RTL simulation, formal abstractions and extracted physical results. Code, RTL and documentation use [Apache-2.0](LICENSE).

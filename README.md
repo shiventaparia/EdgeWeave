@@ -1,14 +1,12 @@
 # EdgeWeave
 
-[![IHP layout and checks](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml/badge.svg?branch=main)](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml) | [Current build](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697) | [Previous builds and failure analysis](BUILD_HISTORY.md)
+**A programmable eight-pin protocol engine for the [Jane Street ASIC competition](https://blog.janestreet.com/protocol-emulator-asic-competition/).** Load a new 24-bit instruction stream to switch between UART, SPI, I²C and PS/2. One simulated instance switches from UART transmit to UART receive to PS/2 without a reset.
 
-EdgeWeave is a programmable pin engine for the [Jane Street Protocol Emulator ASIC Competition](https://blog.janestreet.com/protocol-emulator-asic-competition/). A host loads 24-bit instructions into a 256-word store. The same eight pins can transmit a UART frame, follow a keyboard clock or wait for an I²C target to release a line.
+**[Read the competition write-up](COMPETITION.md)** · [Replay the timing experiment](#replay-the-timing-experiment) · [Instruction set and pinout](RTL_CHECKPOINT.md) · [Verification](VERIFICATION_PLAN.md) · [Build history](BUILD_HISTORY.md)
+
+[Build #15 passed all seven jobs](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782). The 8×4 IHP design met 12 MHz with zero reported fanout, capacitance or slew violations. Worst setup slack was exactly zero. The [layout package](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/artifacts/17090921847) was built from [79fbef5](https://github.com/shiventaparia/EdgeWeave/commit/79fbef546788a34598612b1a79b68fc13a7677db). The [measurements and file hashes](BUILD_HISTORY.md#shorter-control-paths-in-build-15) refer to that revision.
 
 **Can a timing bug hide behind the right byte?** In the I²C demo, the correct program and a deliberately faulty copy both read `0x4C` and report success. The faulty copy releases the clock a cycle late. A trace comparison catches the difference.
-
-## PYNQ-Z2 lab
-
-[Run the standalone board test](fpga/LAB.md) to see UART, a deliberate timeout and SPI in one FPGA configuration. Hold BTN0 through a BTN1 reset to inject a return-path fault.
 
 ## Replay the timing experiment
 
@@ -86,17 +84,30 @@ This compares the generic synthesized wrapper and RTL through their pins for 22,
 
 ## Physical implementation
 
-[ASIC store and routing checks](asic/STORE.md) describes the 8x4 IHP build, cell-model regression and the distinction between local area estimates and routed results.
+### Build #15
 
-**ASIC** &mdash; [Build ten](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697) produced an 8x4 IHP layout at [65bade4](https://github.com/shiventaparia/EdgeWeave/commit/65bade4). Routing and Magic DRC reported zero errors. LVS matched and the official gate-level reset and reload test passed. The [layout package](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/artifacts/16969119685) includes GDS, the routed netlist and nominal SPEF.
+| Check | Result |
+| --- | --- |
+| [Layout](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154069134703) | Routing and Magic DRC clean, LVS matched, zero antenna violations |
+| [Post-route reports](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154122780533) | Setup and hold met at all three corners. Zero fanout, capacitance or slew violations |
+| [Tiny Tapeout precheck](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154143818956) | 10/10 passed, zero items across three KLayout reports |
+| [Official gate simulation](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154122780477) | Reset and reload passed |
+| [Routed pins](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154122780528) | All 256 addresses tested twice, overflow and jump to 255 checked, 22,218 matching I²C cycles, fault injection and recovery passed in simulation |
 
-**Timing** &mdash; At 83.33 ns (12 MHz), extracted worst setup slack was 0.0000 ns and worst hold slack was +0.1247 ns. All three corners met setup and hold. **Electrical issues remain** with fanout, capacitance and transition time. [Corner results, limitations and file hashes](BUILD_HISTORY.md#extracted-timing-and-electrical-checks)
+A dedicated PC reset fixed the unknown address seen in #12. Placing the recurring feedback delays before clock tree synthesis reduced the hold repair time that caused #13 to time out. [Build #14](BUILD_HISTORY.md#build-14-results) passed the official checks but still had 24 nets beyond electrical limits. In #15 we [split long wires with buffers](asic/STORE.md#wiring-in-build-15). Worst hold slack fell from +0.1280 to +0.0636 ns. Worst setup slack remains exactly 0 ns with latch time borrowing, so there is no reported positive setup margin. [The archive comparison](https://github.com/shiventaparia/EdgeWeave/actions/runs/50000763702/job/154126222961) confirmed the same timing constraints for both layouts.
 
-**Post-layout testing** &mdash; [Tiny Tapeout precheck](https://github.com/shiventaparia/EdgeWeave/actions/runs/49723182697/job/153213739120) passed all ten cases, including KLayout DRC. The [routed netlist](https://github.com/shiventaparia/EdgeWeave/actions/runs/49744642755/job/153241218543) matched all 22,218 I2C cycles and passed the simulated UART, timeout, SPI and fault recovery cases. [How to read the results](VERIFICATION_PLAN.md#post-layout-tests)
+[Recheck the archived reports](VERIFICATION_PLAN.md#recheck-the-routed-archives) or use **Run workflow** on [EdgeWeave IHP layout and checks](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml) for a new build from `main`. A new run has its own commit and artifact identities.
 
-**FPGA** &mdash; The [standalone PYNQ-Z2 build](fpga/LAB.md) passed Vivado routing, timing and board-model simulation. The separate [debug wrapper](fpga/README.md) uses stubbed debug IP in simulation. Physical board measurements remain outstanding.
+## PYNQ-Z2 lab
+
+[Run the standalone board test](fpga/LAB.md) to see UART, a deliberate timeout and SPI in one FPGA configuration. Hold BTN0 through a BTN1 reset to inject a return-path fault.
+
+The [FPGA implementation](fpga/README.md) passed routing, timing and board-model simulation. Physical board testing remains open.
 
 ## Previous builds and why they failed
+
+[Build #10](BUILD_HISTORY.md#build-ten-results) passed the official checks with open electrical violations. [The later experiments](BUILD_HISTORY.md#store-distribution-experiment) document the reset failure, timing-repair timeout and final electrical fixes.
+
 
 The original array reached detailed routing with disconnected guides. A smaller latch array timed out during timing repair. Once timing repair finished, splitting the write path across 16 banks increased routing overflow from 103,145 to 138,984 units. Grouping the read trees with the memory rows reduced that to **1,577**. The remaining congestion was entirely on Metal3. Moving the write selectors and lowering the Metal3 reserve raised overflow to 6,609. The archived layout shows that the repair step split the 384 bank signals across 1,151 nets before the cells moved. Preserving those signals brought global overflow to **zero**. [Build seven](https://github.com/shiventaparia/EdgeWeave/actions/runs/49613906670) then timed out during detailed routing with 1,551 violations at the last completed iteration. [Build eight](https://github.com/shiventaparia/EdgeWeave/actions/runs/49688506782) reserved additional routing tracks but stopped earlier with 4,531 units of global overflow. [Build nine](https://github.com/shiventaparia/EdgeWeave/actions/runs/49706462849) moved the register reset ties and reduced overflow to 598, all on Metal3.
 
@@ -104,4 +115,4 @@ The original array reached detailed routing with disconnected guides. A smaller 
 
 ## License and AI use
 
-The RTL, software, tests and documentation are licensed under [Apache-2.0](LICENSE). AI assistance was used to develop and revise the RTL, firmware, assembler, testbenches, verification experiments and documentation. The measurements above come from reproducible simulations and software checks.
+The RTL, software, tests and documentation are licensed under [Apache-2.0](LICENSE). AI assistance was used to develop and revise the RTL, firmware, assembler, testbenches, verification experiments and documentation. The measurements above come from simulations, software checks and physical design reports.
