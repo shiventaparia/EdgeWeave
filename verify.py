@@ -114,9 +114,48 @@ def compare_i2c(directory, report):
     mutation_test(directory, actual, report)
 
 
+def verify_onewire(directory, cases, vcd=None, netlist=None):
+    """Exercise one frozen Tiny Tapeout wrapper with two protocol images."""
+    source = (ROOT / "examples/onewire_read.ew").read_text(encoding="ascii")
+    image = directory / "sim/onewire_read.hex"
+    words = write_hex(image, source)
+    options = (f"-Ptb_onewire.WORDS={words}", f"-Ptb_onewire.CASES={cases}")
+    args = [f"+vcd={vcd}"] if vcd else []
+    simulate(directory, "tb_onewire", *options, args=args, netlist=netlist)
+    if netlist:
+        return  # The quick routed run replays the positive and fault cases.
+    for label, substitutions, diagnostic in (
+        ("missed synchronizer settling", (("delay 8\n", "delay 1\n"),),
+         "short reset recovery"),
+        ("early sample with unchanged slot length",
+         (("delay 83\n", "delay 12\n"), ("delay 682\n", "delay 753\n")),
+         "1-Wire payload mismatch"),
+    ):
+        mutant = source
+        for before, after in substitutions:
+            if mutant.count(before) != 1:
+                raise ValueError(f"ambiguous or missing mutation: {before!r}")
+            mutant = mutant.replace(before, after)
+        if write_hex(image, mutant) != words:
+            raise ValueError("mutation changed firmware length")
+        try:
+            simulate(directory, "tb_onewire", f"-Ptb_onewire.WORDS={words}",
+                     "-Ptb_onewire.CASES=1", quiet=True)
+        except RuntimeError as exc:
+            if diagnostic not in str(exc):
+                raise
+            print(f"PASS negative control rejected: {label}", flush=True)
+        else:
+            raise ValueError(f"1-Wire mutation went undetected: {label}")
+    write_hex(image, source)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--demo", action="store_true", help="only replay the I2C timing experiment")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--demo", action="store_true", help="only replay the I2C timing experiment")
+    modes.add_argument("--onewire", action="store_true", help="only run the quick 1-Wire wrapper demo")
+    parser.add_argument("--vcd", type=Path, help="write a 1-Wire demo waveform to a new file")
     parser.add_argument("--sweep", action="store_true", help="assemble every I2C address/index pair")
     parser.add_argument("--netlist", type=Path, help="compare an additional self-contained wrapper netlist with RTL")
     parser.add_argument("--report", type=Path, help="write an offline HTML trace viewer to a new file")
@@ -124,7 +163,13 @@ def main():
     args = parser.parse_args()
     if args.ihp_cells and args.netlist:
         parser.error("choose --ihp-cells or --netlist")
-    if not args.demo:
+    if args.vcd:
+        if not args.onewire or args.vcd.exists():
+            parser.error("--vcd requires --onewire and a new output path")
+        args.vcd = args.vcd.resolve()
+    if args.onewire and (args.sweep or args.report or args.ihp_cells):
+        parser.error("--onewire accepts --vcd and a self-contained --netlist")
+    if not (args.demo or args.onewire):
         subprocess.run([sys.executable, "-B", "-m", "unittest"], cwd=ROOT, check=True)
     if args.sweep:
         sizes = [len(assemble(i2c_write_read(addr, reg)))
@@ -141,6 +186,10 @@ def main():
             size = write_hex(directory / "sim" / (source.stem + ".hex"),
                              source.read_text(encoding="utf-8"))
             print(f"{source.name}: {size} words", flush=True)
+        if args.onewire:
+            verify_onewire(directory, cases=6, vcd=args.vcd,
+                           netlist=args.netlist.resolve() if args.netlist else None)
+            return
         for mode in (1, 2, 3):
             write_hex(directory / f"sim/spi_{mode}.hex", spi(0xd6, mode))
         if args.ihp_cells:
@@ -172,6 +221,7 @@ def main():
             return
         for name in ("tb_selftest", "tb_store_pins", "tb", "tb_capacity", "tb_buses", "tb_i2c_transfer", "tb_reload"):
             simulate(directory, name)
+        verify_onewire(directory, cases=256)
         compare_i2c(directory, args.report)
         for image, source in (("pulse", "pulse_lane1"), ("uart", "uart_a6_125m")):
             write_hex(directory / f"{image}.hex",
