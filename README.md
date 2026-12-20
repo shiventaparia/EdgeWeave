@@ -1,6 +1,6 @@
 # EdgeWeave
 
-**A programmable eight-pin protocol engine for the [Jane Street ASIC competition](https://blog.janestreet.com/protocol-emulator-asic-competition/).** Load a new 24-bit instruction stream to switch between UART, SPI, I²C and PS/2. One simulated instance switches from UART transmit to UART receive to PS/2 without a reset.
+**A programmable eight-pin protocol engine for the [Jane Street ASIC competition](https://blog.janestreet.com/protocol-emulator-asic-competition/).** Load a new 24-bit instruction stream to switch between UART, SPI, I²C, PS/2 and 1-Wire. The 1-Wire firmware was added without changing the verified chip design.
 
 **[Read the competition write-up](COMPETITION.md)** · [Replay the timing experiment](#replay-the-timing-experiment) · [Instruction set and pinout](RTL_CHECKPOINT.md) · [Verification](VERIFICATION_PLAN.md) · [Build history](BUILD_HISTORY.md)
 
@@ -36,8 +36,18 @@ The two correct images match on **22,218 cycles** across seven scenarios. The sh
 | [SPI controller](bus_examples.py) | 55 | Modes 0–3. In each mode the controller sends `D6` and accepts all 256 return bytes at 12 clocks per half-period. |
 | [I²C register read](examples/i2c_reg_read.ew) | 202 | Register `19` at address `52` (hex), repeated START, replies `B3` and `4C`, target NACKs, stretching and stuck SCL. |
 | [PS/2 receive](examples/ps2_rx.ew) | 27 | All 256 payloads on a device-supplied clock. Rejects all 11 single-bit flips in one test frame and times out on incomplete frames. |
+| [1-Wire master](examples/onewire_read.ew) | 81 | Reloaded on the same wrapper after UART TX. Reset, presence, command writes and first scratchpad-byte reads across all 256 reply values. |
 
 [One simulation](sim/tb_reload.v) runs UART TX, UART RX and PS/2 RX consecutively on one instance without a reset. PS/2 needs odd parity. The program uses the instruction address as one bit of state, so it can check parity while keeping all eight payload bits. The [original core](https://github.com/shiventaparia/EdgeWeave/tree/8cbfd78b4940c83d7d6e4bd6a55b71e523010548) used a synchronous program array. The FPGA retains that implementation. The ASIC has a separate gated-latch store with the same host protocol.
+
+## Add a fifth protocol without touching RTL
+
+```sh
+python verify.py --onewire
+python verify.py --onewire --vcd onewire.vcd
+```
+
+The quick demo reloads the same pin from push-pull UART to single-wire open drain without resetting the chip. It checks six representative data values, three bus faults and recovery, plus two deliberate timing bugs. The full regression checks all 256 values. [Timing, limitations and waveform guide](ONEWIRE.md)
 
 ## Try a different transaction
 

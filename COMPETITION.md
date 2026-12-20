@@ -41,10 +41,17 @@ A host loads [24-bit instructions](RTL_CHECKPOINT.md#instruction-encoding) throu
 | [SPI](bus_examples.py) | Controller | Schedules data changes and sampling edges for all four modes |
 | [I²C](examples/i2c_reg_read.ew) | Controller and target | Releases SCL, waits for the observed rise and handles NACKs |
 | [PS/2](examples/ps2_rx.ew) | External device | Follows falling edges and checks odd parity in 27 words |
+| [1-Wire](ONEWIRE.md) | Controller and single-wire target | Uses one bidirectional open-drain lane; sends commands and reads a byte in 81 words |
 
 PS/2 exposed a useful trick. The rolling sample register holds exactly one byte. Sampling a ninth bit would discard a data bit. Instead, we wrote two equal-length paths, one for even parity so far and one for odd. A sampled one switches paths. A zero stays on the same path. The **instruction address carries the parity bit**. After eight bits, a branch checks the parity input directly and preserves the payload.
 
 [One test](sim/tb_reload.v) loads UART transmit, UART receive and PS/2 receive consecutively on the same instance without reset. The receiver suite covers 256 PS/2 payloads, all eleven single-bit corruptions of one frame, incomplete frames and recovery. Odd parity still misses even numbers of bit errors.
+
+### A new protocol after layout
+
+We left the RTL, constraints and physical implementation alone and wrote an 81-word 1-Wire image. One Tiny Tapeout wrapper sends a UART frame on lane 0, then the host changes that same lane to open drain and reloads it for a timed reset, presence exchange, two command writes and a byte read. The RTL regression checks all 256 reply bytes with varied target timing, then forces a missing device, a stuck-low line and a stuck presence pulse. The same loaded image recovers on a clean retry.
+
+The first version of the firmware could mistake its own reset pulse for the device’s presence: the input synchronizer had not yet seen the released line. A second deliberate error sampled too early without changing the slot length. The [pin-level bench](sim/tb_onewire.v) rejects both. Run `python verify.py --onewire` for the fast replay. The quick six-byte demo and fault recovery also passed functional gate simulation on the [checksum-verified build #15 netlist](ONEWIRE.md#replaying-the-routed-build), without delay annotation or a fresh layout. This is digital verification of a single transaction, not a thermometer driver or hardware interoperability result.
 
 ## What can go wrong
 

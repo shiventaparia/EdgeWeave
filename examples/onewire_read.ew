@@ -1,0 +1,89 @@
+# 12 MHz, lane 0. Set the loader open-drain mask to 0x01.
+# Single externally powered, DS18B20-style target; first scratchpad byte only.
+wait 0,1,240
+# Reset low ~500 us; wait for both presence edges.
+drive 1,0
+delay 5999
+drive 0,0
+# Let the input synchronizer see release before looking for a presence edge.
+delay 8
+wait 0,0,850
+wait 0,1,2900
+delay 5760
+# Send 0xCC LSB first with nominal 70 us slots.
+drive 1,0
+delay 743
+drive 0,0
+delay 95
+drive 1,0
+delay 743
+drive 0,0
+delay 95
+drive 1,0
+delay 71
+drive 0,0
+delay 767
+drive 1,0
+delay 71
+drive 0,0
+delay 767
+drive 1,0
+delay 743
+drive 0,0
+delay 95
+drive 1,0
+delay 743
+drive 0,0
+delay 95
+drive 1,0
+delay 71
+drive 0,0
+delay 767
+drive 1,0
+delay 71
+drive 0,0
+delay 767
+# Send 0xBE LSB first with nominal 70 us slots.
+drive 1,0
+delay 743
+drive 0,0
+delay 95
+drive 1,0
+delay 71
+drive 0,0
+delay 767
+drive 1,0
+delay 71
+drive 0,0
+delay 767
+drive 1,0
+delay 71
+drive 0,0
+delay 767
+drive 1,0
+delay 71
+drive 0,0
+delay 767
+drive 1,0
+delay 71
+drive 0,0
+delay 767
+drive 1,0
+delay 743
+drive 0,0
+delay 95
+drive 1,0
+delay 71
+drive 0,0
+delay 767
+# Eight read slots. Release at 6 us; sample near 13 us.
+count 8
+read_bit:
+drive 1,0
+delay 71
+drive 0,0
+delay 83
+sample 0
+delay 682
+loop read_bit
+halt
