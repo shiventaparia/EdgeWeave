@@ -1,5 +1,10 @@
 # EdgeWeave
 
+**New experiment** · [UART and SPI at the same time](PARALLEL.md).
+Run `python verify.py --parallel` to watch a single instruction stream send
+an 8N1 byte while checking a 40-bit SPI exchange. The 222-word program uses
+the same RTL as the other protocols.
+
 **A programmable eight-pin protocol engine for the [Jane Street ASIC competition](https://blog.janestreet.com/protocol-emulator-asic-competition/).** Load a new 24-bit instruction stream to switch between UART, SPI, I²C, PS/2 and 1-Wire. The 1-Wire firmware was added without changing the verified chip design.
 
 **[Read the competition write-up](COMPETITION.md)** · [Replay the timing experiment](#replay-the-timing-experiment) · [Instruction set and pinout](RTL_CHECKPOINT.md) · [Verification](VERIFICATION_PLAN.md) · [Build history](BUILD_HISTORY.md)
@@ -68,7 +73,7 @@ python verify.py
 python verify.py --sweep
 ```
 
-The first command runs 20 Python tests. The second includes them and runs the RTL suites. The optional sweep also assembles all 32,768 I²C address/index encodings, which occupy 186–208 words. The runner creates all simulator inputs in a temporary directory and prints the RTL hashes.
+The first command runs 22 Python tests. The second includes them and runs the RTL suites. The optional sweep also assembles all 32,768 I²C address/index encodings, which occupy 186–208 words. The runner creates all simulator inputs in a temporary directory and prints the RTL hashes.
 
 ### Can arbitrary firmware leave a pin driven?
 

@@ -4,6 +4,10 @@
 
 ## An experiment with a negative control
 
+For the simultaneous SPI and UART test with a one-tick fault, see
+[concurrent timing checks](PARALLEL.md). This test drives the real
+wrapper inputs and observes its public outputs.
+
 The I²C register read at [checkpoint 05](https://github.com/shiventaparia/EdgeWeave/blob/8cbfd78b4940c83d7d6e4bd6a55b71e523010548/examples/i2c_reg_read.ew) used 242 of 256 words. Its read phase repeated six instructions eight times. Replacing those 48 words with `COUNT`, one six-word body and `LOOP` frees 40 words. Each word costs one APPEND command and six data nibbles. That saves 280 handshakes and leaves 54 words available in this image.
 
 Every instruction has a timing cost. `COUNT` occupies the first clock of the first low phase. Each `LOOP` occupies the first clock of the following low phase, including the final fall-through to the master NACK. The low delay drops from 64 to 63 for both the data loop and NACK. The silicon still has a 256-word store. This optimization affects program density and load time.

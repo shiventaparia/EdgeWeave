@@ -53,6 +53,19 @@ We left the RTL, constraints and physical implementation alone and wrote an 81-w
 
 The first version of the firmware could mistake its own reset pulse for the device’s presence: the input synchronizer had not yet seen the released line. A second deliberate error sampled too early without changing the slot length. The [pin-level bench](sim/tb_onewire.v) rejects both. Run `python verify.py --onewire` for the fast replay. The quick six-byte demo and fault recovery also passed functional gate simulation on the [checksum-verified build #15 netlist](ONEWIRE.md#replaying-the-routed-build), without delay annotation or a fresh layout. This is digital verification of a single transaction, not a thermometer driver or hardware interoperability result.
 
+## Two protocols on one instruction stream
+
+Can the same engine transmit UART without missing a single SPI edge?
+At 12 MHz, the [parallel scheduler](PARALLEL.md) assigns 104 clocks to
+each UART bit and 12 to each SPI half-period. At tick 416 a UART transition
+and the falling SCK edge coincide. One masked output word updates both.
+The engine checks the first 32 incoming bits as they arrive, so its only
+sample byte stays free for the final eight. Five lanes and 222 words
+handle the entire transaction. Run `python verify.py --parallel --all-replies`
+to test every final byte, each possible single prefix-bit error and recovery.
+The fixed schedule requires a cooperative SPI peripheral. A prefix failure
+terminates both transfers, including any unfinished UART character.
+
 ## What can go wrong
 
 - **A program never finishes.** A 1,200,000-cycle watchdog bounds a run to 100 ms at 12 MHz. A host stop can also release the outputs. [Control proofs](README.md#can-arbitrary-firmware-leave-a-pin-driven) use arbitrary fetched instructions. Removing the open-drain guard must produce a counterexample.
