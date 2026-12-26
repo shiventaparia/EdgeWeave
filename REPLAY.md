@@ -1,0 +1,72 @@
+## Replay the timing experiment
+
+Run from the repository root with Python 3.10+ and Icarus Verilog (`iverilog` and `vvp` on PATH). The Python tools use only the standard library. Use `python3` if that is your interpreter name.
+
+```sh
+python verify.py --demo --report edgeweave-trace.html
+```
+
+Open the generated HTML file offline. Jump between changed clock edges, or zoom out to the entire read. Choose a fresh output filename each run. Omit the report option for terminal output only.
+
+The demo compares a 242-word reference with a 202-word loop on the Tiny Tapeout wrapper, then deliberately moves one clock from the high phase into the low phase in a temporary copy. On the unstretched read, the first mismatch appears at cycle **3,719** relative to RUN. Each digit represents a clock tick. The arrow marks the first difference.
+
+```text
+SCL original  00000111111
+SCL shifted   00000011111
+                   ^
+```
+
+The two correct images match on **22,218 cycles** across seven scenarios. The shorter program saves 40 words and 280 host handshakes per load. It has the same execution time on these traces. [Experiment design and limits](VERIFICATION_PLAN.md)
+
+## Add another protocol without touching RTL
+
+```sh
+python verify.py --onewire
+python verify.py --onewire --vcd onewire.vcd
+```
+
+The quick demo reloads the same pin from push-pull UART to single-wire open drain without resetting the chip. It checks six representative data values, three bus faults and recovery, plus two deliberate timing bugs. The full regression checks all 256 values. [Timing, limitations and waveform guide](ONEWIRE.md)
+
+## Try a different transaction
+
+```sh
+python bus_examples.py spi 3 0xA6 > transfer.ew
+python assemble.py transfer.ew
+python bus_examples.py i2c 0x52 0x19 > read.ew
+python assemble.py read.ew --host 0x03
+```
+
+Use UTF-8 redirection, available in Bash and PowerShell 7. The first assembly command emits hex words. The second emits host nibbles with lanes 0 and 1 marked open-drain. Send each nibble with a request/acknowledge handshake and check status before sending RUN (`3`). [ISA, pinout and loader](RTL_CHECKPOINT.md)
+
+## Reproduce the checks
+
+```sh
+python -m unittest -v
+python verify.py
+python verify.py --sweep
+```
+
+The first command runs 22 Python tests. The second includes them and runs the RTL suites. The optional sweep also assembles all 32,768 I²C address/index encodings, which occupy 186–208 words. The runner creates all simulator inputs in a temporary directory and prints the RTL hashes.
+
+### Can arbitrary firmware leave a pin driven?
+
+Run **python prove.py --mutation** with Yosys (tested with 0.23). [The proof](prove.py) uses temporal induction after a synchronous reset. Each instruction fetch is a fresh arbitrary 24-bit word, even if the program jumps back to the same address. The host request, nibble and pad inputs can change each cycle. No well-behaved firmware assumption is needed.
+
+* An idle engine has zero output enables. No enabled open-drain lane drives a high value.
+* Only a committed image can start. The loader cannot append past the 256-word limit. The open-drain mask and length remain stable during execution.
+* Each continuing busy cycle consumes one unit of budget. A zero budget terminates the run on the next edge, with reset and STOP taking priority. A new RUN can start again.
+
+The optional negative control removes the open-drain guard in a temporary copy. Success requires a counterexample within 65 steps. The solver prints FAIL for that intentionally unsafe design. The abstraction covers digital control safety. It cannot establish RAM contents, protocol timing, metastability behavior or physical electrical limits.
+
+### Check a synthesized wrapper
+
+With Yosys on PATH, run in a fresh working tree from the repository root.
+
+~~~sh
+mkdir build_pynq_check
+yosys -p "read_verilog rtl/edgeweave.v rtl/tt_um_edgeweave.v; synth -top tt_um_edgeweave; check -assert; write_verilog -noattr build_pynq_check/netlist.v"
+python verify.py --netlist build_pynq_check/netlist.v --demo
+~~~
+
+This compares the generic synthesized wrapper and RTL through their pins for 22,218 I2C cycles, then runs the three board scenarios against the same netlist. It checks functional behavior before technology mapping. The official IHP flow separately requires the physical netlist and foundry cell models.
+

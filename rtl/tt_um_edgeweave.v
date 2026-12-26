@@ -1,5 +1,5 @@
 `timescale 1ns/1ps
-// Pin mapping for prototype host. Hardening/precheck not performed.
+// Tiny Tapeout pin mapping. See BUILD_HISTORY.md for revision-specific evidence.
 module tt_um_edgeweave (
   input wire [7:0] ui_in, output wire [7:0] uo_out,
   input wire [7:0] uio_in, output wire [7:0] uio_out, uio_oe,

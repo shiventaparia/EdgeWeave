@@ -61,6 +61,9 @@ config.write_text(settings)
 for p in [target/"test"/"tb.v",target/"test"/"Makefile"]:
     t=p.read_text().replace("tt_um_example user_project","tt_um_edgeweave user_project")
     p.write_text(t.replace("PROJECT_SOURCES = project.v","PROJECT_SOURCES = edgeweave.v tt_um_edgeweave.v"))
+# Portable RTL smoke tests use the behavioral memory. Synthesis keeps src/.
+mk=target/"test"/"Makefile"
+mk.write_text(mk.read_text().replace("SRC_DIR = $(PWD)/../src","SRC_DIR = $(PWD)/../rtl"))
 copy(root/"asic"/"test.py",target/"test"/"test.py")
 (target/"docs"/"info.md").write_text("# EdgeWeave\n\n"+(root/"RTL_CHECKPOINT.md").read_text())
 

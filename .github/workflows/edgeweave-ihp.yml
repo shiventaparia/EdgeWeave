@@ -23,12 +23,7 @@ jobs:
           persist-credentials: false
       - name: Prepare 8x4 EdgeWeave overlay
         run: |
-          python3 asic/prepare_template.py tt-template
-          mkdir src docs test
-          cp tt-template/info.yaml .
-          cp tt-template/src/{config.json,edgeweave.v,tt_um_edgeweave.v} src/
-          cp tt-template/docs/info.md docs/
-          cp tt-template/test/{Makefile,tb.v,test.py,requirements.txt} test/
+          python3 asic/sync.py tt-template
           sha256sum src/*.v
           python3 - <<'PY'
           import json, pathlib
@@ -132,12 +127,7 @@ jobs:
           persist-credentials: false
       - name: Prepare 8x4 EdgeWeave overlay
         run: |
-          python3 asic/prepare_template.py tt-template
-          mkdir src docs test
-          cp tt-template/info.yaml .
-          cp tt-template/src/{config.json,edgeweave.v,tt_um_edgeweave.v} src/
-          cp tt-template/docs/info.md docs/
-          cp tt-template/test/{Makefile,tb.v,test.py,requirements.txt} test/
+          python3 asic/sync.py tt-template
           sha256sum src/*.v
       - uses: TinyTapeout/tt-gds-action/gl_test@715292c32fb10dbb8efe8e4378e66828e6977c05
   electrical:
@@ -211,12 +201,7 @@ jobs:
           persist-credentials: false
       - name: Prepare 8x4 EdgeWeave overlay
         run: |
-          python3 asic/prepare_template.py tt-template
-          mkdir src docs test
-          cp tt-template/info.yaml .
-          cp tt-template/src/{config.json,edgeweave.v,tt_um_edgeweave.v} src/
-          cp tt-template/docs/info.md docs/
-          cp tt-template/test/{Makefile,tb.v,test.py,requirements.txt} test/
+          python3 asic/sync.py tt-template
           sha256sum src/*.v
           python3 - <<'PY'
           import json, pathlib

@@ -1,0 +1,7 @@
+sensor 103 words
+target 61 words
+pixel 101 words
+Running tb_peripherals (timeout 480s)
+PASS SPI peripheral D0 -> 60, 12/15/18 tick halves, wrong command and stalled clock
+PASS WS2812B GRB 108004, 24 pulse widths and reset intervals
+PASS simulated BME280 ID over 16 SPI clocks
