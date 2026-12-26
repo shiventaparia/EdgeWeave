@@ -1,5 +1,9 @@
 # EdgeWeave
 
+**Streaming v2 experiment** · [16-byte SPI test, host API and January 4 cutoff](STREAMING.md).
+Run `python stream.py` to check two different payloads with one firmware load.
+The new RTL requires a new layout. **Build 15 remains the fallback.**
+
 One eight-pin engine changes protocols by loading firmware. The same Build 15
 layout can play either side of an SPI sensor ID exchange.
 
@@ -46,9 +50,9 @@ Use Python 3.10+ and Icarus Verilog. [Replay guide](REPLAY.md) ·
 [Build 15](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782)
 used [79fbef5](https://github.com/shiventaparia/EdgeWeave/commit/79fbef546788a34598612b1a79b68fc13a7677db).
 Keep that exact artifact for submission. The 8×4 layout met 12 MHz with zero
-worst setup slack. The [new pin tests](results/build15.txt) used its functional
+worst setup slack. The [Build 15 pin tests](results/build15.txt) used its functional
 gate model. There are no physical board measurements for these demos.
-Firmware fixes transmitted data at load time. Only the last eight samples
+On Build 15, firmware fixes transmitted data at load time. Only the last eight samples
 survive and runs have a 100 ms watchdog and one loop counter.
 
 [info.yaml](info.yaml), src/, test/ and docs/ are checked in. Run

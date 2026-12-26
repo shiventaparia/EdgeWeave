@@ -1,5 +1,8 @@
 name: EdgeWeave IHP layout and checks
 on:
+  push:
+    branches: [experiment/streaming-v2]
+    paths: ['rtl/**', 'asic/**', 'src/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -8,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   gds:
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/streaming-v2'
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     steps:
@@ -68,6 +71,8 @@ jobs:
             echo >> "$RUNNER_TEMP/design.v"
           done
           python3 verify.py --demo --netlist "$RUNNER_TEMP/design.v"
+          python3 stream.py --netlist "$RUNNER_TEMP/design.v"
+          python3 peripherals.py --netlist "$RUNNER_TEMP/design.v"
       - name: Journal physical stages until the action returns
         run: |
           python3 asic/capture_stages.py --watch </dev/null >"$RUNNER_TEMP/journal.log" 2>&1 &
@@ -103,7 +108,7 @@ jobs:
           fi
   precheck:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/streaming-v2'
     runs-on: ubuntu-26.04
     timeout-minutes: 180
     steps:
@@ -112,7 +117,7 @@ jobs:
           tools-ref: a329b99ef7e38e8c7953c06e2a02fb94bf67dbdd
   gl_test:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/streaming-v2'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -132,7 +137,7 @@ jobs:
       - uses: TinyTapeout/tt-gds-action/gl_test@715292c32fb10dbb8efe8e4378e66828e6977c05
   electrical:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/streaming-v2'
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     steps:
@@ -148,7 +153,7 @@ jobs:
           python3 asic/audit_electrical.py comparison/runs/wokwi
   routed_pins:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/streaming-v2'
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
@@ -185,8 +190,10 @@ jobs:
             echo >> "$RUNNER_TEMP/design.v"
           done
           python3 verify.py --demo --netlist "$RUNNER_TEMP/design.v"
+          python3 stream.py --netlist "$RUNNER_TEMP/design.v"
+          python3 peripherals.py --netlist "$RUNNER_TEMP/design.v"
   regression:
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/streaming-v2'
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
@@ -249,6 +256,8 @@ jobs:
           cp "$RUNNER_TEMP/stdcell.v" "$RUNNER_TEMP/sg13cmos5l_stdcell.v"
           python3 verify.py --ihp-cells "$RUNNER_TEMP"
           python3 verify.py --demo --netlist "$RUNNER_TEMP/design.v"
+          python3 stream.py --netlist "$RUNNER_TEMP/design.v"
+          python3 peripherals.py --netlist "$RUNNER_TEMP/design.v"
       - uses: actions/checkout@v7
         with:
           ref: 65bade4c2d44f172ef5e872c829d83af14af1af5

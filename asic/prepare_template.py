@@ -21,7 +21,7 @@ for a,b in {'title:        ""':'title:        "EdgeWeave"',
     if a not in s: raise SystemExit(f"unexpected template; absent: {a}")
     s=s.replace(a,b,1)
 for key, names in {'ui':['host_nibble0','host_nibble1','host_nibble2','host_nibble3','host_request','sample_nibble_select','status_sample_select',''],
-                   'uo':['status_or_sample0','status_or_sample1','status_or_sample2','status_or_sample3','busy','host_ack','',''],
+                   'uo':['status_or_sample0','status_or_sample1','status_or_sample2','status_or_sample3','busy','host_ack','rx_valid','tx_ready'],
                    'uio':[f'lane{i}' for i in range(8)]}.items():
     for i,value in enumerate(names):
         s=s.replace(f'{key}[{i}]: ""',f'{key}[{i}]: "{value}"',1)

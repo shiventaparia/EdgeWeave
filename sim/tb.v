@@ -8,8 +8,9 @@ module tb;
  wire h_ack, busy;
  wire [3:0] status;
  wire [7:0] pad_out,pad_oe,samples;
- edgeweave #(.WATCHDOG(24'd4096),.ADDR_BITS(6)) dut(clk,rst_n,h_data,h_req,h_ack,busy,status,
-                                     pad_in,pad_out,pad_oe,samples);
+ wire [1:0] unused_samples;
+  edgeweave #(.WATCHDOG(24'd4096),.ADDR_BITS(6)) dut(clk,rst_n,h_data,h_req,h_ack,busy,status,
+                                     pad_in,pad_out,pad_oe,{unused_samples,samples});
  integer i,k;
  reg [23:0] uart_words [0:22];
  reg [9:0] frame;

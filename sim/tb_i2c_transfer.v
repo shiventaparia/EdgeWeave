@@ -19,7 +19,8 @@ module tb_i2c_transfer;
     .ena(1'b1), .clk(clk), .rst_n(rst_n));
 `else
   wire [7:0] samples;
-  edgeweave dut(clk,rst_n,host,req,ack,busy,status,{6'b0,scl,sda},value,oe,samples);
+  wire [1:0] unused_samples;
+  edgeweave dut(clk,rst_n,host,req,ack,busy,status,{6'b0,scl,sda},value,oe,{unused_samples,samples});
 `endif
   reg [23:0] image[0:WORDS-1];
   integer starts=0, stops=0, rises=0, nak=-1;

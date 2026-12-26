@@ -6,7 +6,8 @@ module tb_capacity;
   wire ack,busy;
   wire [3:0] status;
   wire [7:0] pins,oe,samples;
-  edgeweave dut(clk,rst_n,host,req,ack,busy,status,8'h0,pins,oe,samples);
+  wire [1:0] unused_samples;
+  edgeweave dut(clk,rst_n,host,req,ack,busy,status,8'h0,pins,oe,{unused_samples,samples});
   task nib;
     input [3:0] v;
     begin @(negedge clk); host=v; #1; req=~req; wait(ack===req); @(negedge clk); end

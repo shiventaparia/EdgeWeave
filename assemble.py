@@ -50,6 +50,9 @@ def assemble(text):
                 case "jsample", [val,target]:
                     w = 0x700100 | num(val,1)<<16 | address(target)
                 case "jmp", [target]: w = 0x800000 | address(target)
+                case "shiftout", [pin]: w = 0x900000 | num(pin,7)<<17
+                case "publish", []: w = 0xa00000
+                case "toggle", [pin]: w = 0xb00000 | num(pin,7)<<17
                 case _: raise ValueError(f"bad instruction or operand count: {op}")
         except ValueError as e:
             raise ValueError(f"line {ln}: {e}") from e

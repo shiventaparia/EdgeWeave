@@ -14,8 +14,9 @@ module tb_reload;
   reg [9:0] uart_frame;
   integer i, bit_index, phase, low_ticks, high_ticks;
   always #5 clk = ~clk;
+  wire [1:0] unused_samples;
   edgeweave dut(clk, rst_n, host, req, ack, busy, status,
-                {6'b0,ps_clk,data}, value, oe, samples);
+                {6'b0,ps_clk,data}, value, oe, {unused_samples,samples});
 
   always @(negedge clk)
     if (receiving && oe !== 0) $fatal(1, "receiver drove the bus");

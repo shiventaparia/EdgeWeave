@@ -40,8 +40,8 @@ pinout:
   uo[3]: "status_or_sample3"
   uo[4]: "busy"
   uo[5]: "host_ack"
-  uo[6]: ""
-  uo[7]: ""
+  uo[6]: "rx_valid"
+  uo[7]: "tx_ready"
 
   # Bidirectional pins
   uio[0]: "lane0"

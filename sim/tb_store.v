@@ -7,8 +7,10 @@ module tb_store;
   wire ack0, ack1, run0, run1;
   wire [3:0] st0, st1;
   wire [7:0] val0, val1, oe0, oe1, sample0, sample1;
-  edgeweave_ref ref_i(clk,rst_n,data,req,ack0,run0,st0,pads,val0,oe0,sample0);
-  edgeweave dut(clk,rst_n,data,req,ack1,run1,st1,pads,val1,oe1,sample1);
+  wire [1:0] unused_sample0;
+  edgeweave_ref ref_i(clk,rst_n,data,req,ack0,run0,st0,pads,val0,oe0,{unused_sample0,sample0});
+  wire [1:0] unused_sample1;
+  edgeweave dut(clk,rst_n,data,req,ack1,run1,st1,pads,val1,oe1,{unused_sample1,sample1});
   always #42 clk=~clk;
   always @(negedge clk) begin
     if ({ack0,run0,st0,val0,oe0,sample0} !== {ack1,run1,st1,val1,oe1,sample1})

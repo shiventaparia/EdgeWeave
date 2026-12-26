@@ -5,8 +5,12 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
 (input wire clk, rst_n, input wire [3:0] h_data, input wire h_req,
  output reg h_ack, output reg busy, output reg [3:0] status,
  input wire [7:0] pad_in, output reg [7:0] pad_out, pad_oe,
- output reg [7:0] samples);
-  localparam IDLE=0, LOAD_WORD=1, LOAD_OD=2;
+ output wire [9:0] samples);
+  reg [7:0] history, rx_byte, tx_byte, tx_shift;
+  reg [2:0] bits_left;
+  (* fsm_encoding="none" *) reg [1:0] read_part;
+  reg streaming, rx_valid, tx_valid;
+  localparam IDLE=0, LOAD_WORD=1, LOAD_OD=2, LOAD_TX=3;
   (* ASYNC_REG = "TRUE" *) reg req_m, req_s;
   (* ASYNC_REG = "TRUE" *) reg [7:0] in_m, in_s;
   reg [1:0] parser;
@@ -29,6 +33,12 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
   wire [23:0] op = mem[pc[ADDR_BITS-1:0]];
 `endif
   wire request = req_s != h_ack;
+  wire tx_ready = streaming && busy && !tx_valid && parser==IDLE;
+  assign samples = {tx_ready,rx_valid,rx_valid ? rx_byte : history};
+  wire pop = request && parser==IDLE && h_data==7 && rx_valid;
+  wire tx_bit = bits_left==0 ? tx_byte[7] : tx_shift[7];
+  wire [7:0] lane_mask = 8'b1 << op[19:17];
+  wire shifting = bits_left!=0 || tx_valid;
   wire stop_now = request && parser == IDLE && h_data == 4'h5;
   wire [7:0] drive_oe = op[15:8];
   wire [7:0] drive_data = op[7:0];
@@ -143,16 +153,23 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
   always @* begin
     pc_next = pc;
     if (!busy) begin
-      if (request && parser != LOAD_WORD && parser != LOAD_OD && h_data == 3 && committed) pc_next = 0;
+      if (request && parser==IDLE) begin
+        if (h_data==2 && loading && length!=0) pc_next = 0;
+        if ((h_data==3 || h_data==9) && committed) pc_next = 0;
+        if (h_data==8 && committed && pc<length && read_part==2) pc_next = pc+1'b1;
+      end
     end else if (!stop_now && budget != 0 && delay_left == 0 && pc < length) begin
       case (op[23:20])
         1: if (!(|(drive_oe & drive_data & od))) pc_next = pc + 1'b1;
         2,4,5: pc_next = pc + 1'b1;
         3: if (op[15:0]!=0 && in_s[op[19:17]]==op[16]) pc_next = pc + 1'b1;
         6: pc_next = loop_count>1 ? {1'b0,op[7:0]} : pc + 1'b1;
-        7: pc_next = ((op[8] ? samples[0] : in_s[op[19:17]]) == op[16]) ?
+        7: pc_next = ((op[8] ? history[0] : in_s[op[19:17]]) == op[16]) ?
                      {1'b0,op[7:0]} : pc + 1'b1;
         8: pc_next = {1'b0,op[7:0]};
+        9: if (streaming && shifting && !(od[op[19:17]] && tx_bit)) pc_next = pc+1'b1;
+        10: if (streaming && !rx_valid) pc_next = pc+1'b1;
+        11: if (streaming && !od[op[19:17]]) pc_next = pc+1'b1;
         default: pc_next = pc;
       endcase
     end
@@ -172,6 +189,7 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
   task halt;
     input [3:0] reason;
     begin
+      parser <= IDLE;
       busy <= 1'b0; pad_oe <= 0; pad_out <= 0;
       waiting <= 0; delay_left <= 0; status <= reason;
     end
@@ -185,12 +203,20 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
   always @(posedge clk) begin
     if (!rst_n) begin
       h_ack<=0; parser<=IDLE; parts<=0; shift<=0; length<=0; `EW_PC(0)
-      loading<=0; committed<=0; od<=0; loop_count<=0; samples<=0;
+      loading<=0; committed<=0; od<=0; loop_count<=0; history<=0;
+      read_part<=0; streaming<=0; rx_valid<=0; tx_valid<=0; bits_left<=0;
+      tx_byte<=0; tx_shift<=0; rx_byte<=0;
       budget<=0; wait_left<=0; halt(0);
     end else begin
       if (request) begin
         h_ack <= req_s;
-        if (!busy) begin
+        if (pop) rx_valid<=0;
+        if (busy && streaming) begin
+          if (parser==LOAD_TX) begin
+            if (parts==0) begin shift[3:0]<=h_data; parts<=1; end
+            else begin tx_byte<={shift[3:0],h_data}; tx_valid<=1; parser<=IDLE; end
+          end else if (h_data==6 && tx_ready) begin parser<=LOAD_TX; parts<=0; end
+        end else if (!busy) begin
           case (parser)
             LOAD_WORD: begin
               shift <= {shift[19:0], h_data};
@@ -208,17 +234,28 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
               parts <= parts + 1'b1;
             end
             default: case (h_data)
-              0: begin length<=0; loading<=1; committed<=0; status<=0; end
+              0: begin rx_valid<=0; streaming<=0; length<=0; loading<=1; committed<=0; status<=0; end
               1: if (loading && length<(1<<ADDR_BITS)) begin parser<=LOAD_WORD; parts<=0; end
                  else status<=4'd6;
-              2: if (loading && length!=0) begin committed<=1; loading<=0; status<=0; end
+              2: if (loading && length!=0) begin
+                   `EW_PC(0) read_part<=0; committed<=1; loading<=0; status<=0; end
                  else status<=4'd6;
-              3: if (committed) begin
-                   busy<=1; status<=0; `EW_PC(0) budget<=WATCHDOG; samples<=0;
+              3,9: if (committed) begin
+                   read_part<=3; streaming<=h_data==9; rx_valid<=0; tx_valid<=0; bits_left<=0;
+                   busy<=1; status<=0; `EW_PC(0) budget<=WATCHDOG; history<=0;
                    loop_count<=0; waiting<=0; delay_left<=0; pad_oe<=0; pad_out<=0;
                  end else status<=4'd6;
               4: begin parser<=LOAD_OD; parts<=0; end
               5: halt(4'd7);
+              7: if (!rx_valid) status<=6;
+              8: if (committed && read_part!=3 && pc<length) begin
+                   case (read_part)
+                     0: begin history<=op[23:16]; read_part<=1; end
+                     1: begin history<=op[15:8]; read_part<=2; end
+                     default: begin history<=op[7:0]; read_part<=0; `EW_PC(pc+1'b1) end
+                   endcase
+                   status<=0;
+                 end else status<=6;
               default: status<=4'd6;
             endcase
           endcase
@@ -228,7 +265,7 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
         if (stop_now) halt(4'd7);
         else if (budget==0) halt(4'd4);
         else begin
-          budget <= budget-1'b1;
+          budget <= (streaming && pop) ? WATCHDOG : budget-1'b1;
           if (delay_left!=0) delay_left<=delay_left-1'b1;
           else if (pc>=length) halt(4'd5);
           else case (op[23:20])
@@ -251,13 +288,38 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
                    wait_left<=waiting ? wait_left-1'b1 : op[15:0]-1'b1;
                  end
                end
-            4: begin samples<={samples[6:0],in_s[op[19:17]]}; `EW_PC(pc+1'b1) end
+            4: begin history<={history[6:0],in_s[op[19:17]]}; `EW_PC(pc+1'b1) end
             5: begin loop_count<=op[7:0]; `EW_PC(pc+1'b1) end
             6: if (loop_count>1) begin loop_count<=loop_count-1'b1; `EW_PC(op[7:0]) end
                else begin loop_count<=0; `EW_PC(pc+1'b1) end
-            7: if ((op[8] ? samples[0] : in_s[op[19:17]])==op[16]) `EW_PC(op[7:0])
+            7: if ((op[8] ? history[0] : in_s[op[19:17]])==op[16]) `EW_PC(op[7:0])
                else `EW_PC(pc+1'b1)
             8: `EW_PC(op[7:0])
+            // SHIFTOUT stalls on byte boundaries only. All other lanes retain state.
+            9: if (!streaming) halt(4'd5);
+               else if (shifting) begin
+                 if (od[op[19:17]] && tx_bit) halt(4'd3);
+                 else begin
+                   pad_oe<=pad_oe | lane_mask;
+                   pad_out<=(pad_out & ~lane_mask) | (tx_bit ? lane_mask : 8'b0);
+                   if (bits_left==0) begin
+                     tx_valid<=0; bits_left<=7; tx_shift<={tx_byte[6:0],1'b0};
+                   end else begin
+                     bits_left<=bits_left-1'b1; tx_shift<={tx_shift[6:0],1'b0};
+                   end
+                   `EW_PC(pc+1'b1)
+                 end
+               end
+            10: if (!streaming) halt(4'd5);
+                else if (!rx_valid) begin
+                  rx_byte<=history; rx_valid<=1; `EW_PC(pc+1'b1)
+                end
+            11: if (!streaming) halt(4'd5);
+                else if (od[op[19:17]]) halt(4'd3);
+                else begin
+                  pad_oe<=pad_oe | lane_mask; pad_out<=pad_out ^ lane_mask;
+                  `EW_PC(pc+1'b1)
+                end
             default: halt(4'd5);
           endcase
         end

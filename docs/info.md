@@ -19,7 +19,7 @@ flowchart LR
     Sample --> Host
 ```
 
-A single instruction stream controls all eight lanes. The engine shares one 8-bit counter and one rolling sample byte across the lanes. A two-flop synchronizer feeds input tests. A global 1,200,000-cycle budget bounds a run, including delays, waits and loops. At a nominal 12 MHz this budget represents 100 ms. Abort has priority over the watchdog, which has priority over instruction execution.
+A single instruction stream controls all eight lanes. The engine shares one 8-bit counter and one rolling sample byte across the lanes. A two-flop synchronizer feeds input tests. In legacy RUN a global 1,200,000-cycle budget bounds a run, including delays, waits and loops. At a nominal 12 MHz this budget represents 100 ms. Abort has priority over the watchdog, which has priority over instruction execution.
 
 ## Tiny Tapeout pinout
 
@@ -28,6 +28,7 @@ A single instruction stream controls all eight lanes. The engine shares one 8-bi
 | `ui_in[3:0]`, `ui_in[4]` | Host nibble, request toggle |
 | `ui_in[6]`, `ui_in[5]` | Select samples instead of status, select upper instead of lower sample nibble |
 | `uo_out[5]`, `uo_out[4]`, `uo_out[3:0]` | Acknowledgment toggle, busy, status or sample nibble |
+| `uo_out[7:6]` | TX ready, RX valid in streaming mode |
 | `uio[7:0]` | Independently enabled bidirectional lanes |
 
 Keep unused inputs low. Apply active-low reset across clock edges with request low. The wrapper releases the pads during reset and deselection. Reload after reset or power loss. The handshake synchronizes request, while data travels as a stable bundle. Present each nibble before toggling request, hold until acknowledgment equals the new request and bound the host wait. Check status separately because acknowledgment only confirms observation.
@@ -43,7 +44,7 @@ When halted, set the open-drain mask, begin, append each word, commit and run. A
 | `1 d5 d4 d3 d2 d1 d0` | Append one 24-bit word, most significant nibble first. |
 | `2` | Commit a nonempty program. |
 | `3` | Start at word zero with a fresh budget, count and sample byte. |
-| `5` | Abort and release pins. While running, the engine ignores other commands. |
+| `5` | Abort and release pins. Legacy RUN ignores other commands. In streaming mode finish TX data first. |
 
 Preflight the length against the instantiated capacity. Check status after APPEND before sending payload. A rejected APPEND leaves the parser waiting for commands, so continued payload could be interpreted as a new command. Reset on truncated frames or a missing acknowledgment. There is no transport CRC.
 
@@ -59,12 +60,29 @@ After busy falls, read status with `ui_in[6]=0`. On success, set it to 1 and use
 
 All termination paths clear the output enables. Open-drain lanes require external pull-ups. A timeout can release the controller while a target still holds the bus low.
 
+## Streaming extension on the experimental layout
+
+After COMMIT, command 8 reads one byte through the sample selector.
+Read high, middle and low bytes of every word before starting. The cursor
+increments automatically. Overrun or a read after RUN returns status 6.
+
+Command 9 starts streaming with empty buffers. With TX ready high, send
+6 then two payload nibbles, high first. Both nibbles are data even if 5.
+With RX valid high, read the stable byte using the sample selector then
+send 7 to consume. Drain after HALT before restarting. Poll flags on each
+transaction. ACK does not guarantee buffer space. A valid POP during an
+active stream refreshes the 100 ms watchdog. A stalled host still times out.
+Use reset for a partial host command.
+
 ## Instruction encoding
 
-The opcode occupies bits 23:20. Every instruction takes one clock unless extended by DELAY or WAIT. Unused bits are emitted as zero. Numeric operands accept decimal and `0x` hexadecimal notation. Labels point to words in the current image.
+The opcode occupies bits 23:20. DELAY, WAIT, SHIFTOUT and PUBLISH may take multiple clocks. Unused bits are emitted as zero. Numeric operands accept decimal and `0x` hexadecimal notation. Labels point to words in the current image.
 
 | Op | Assembly | Fields and behavior |
 | --- | --- | --- |
+| 9 | `shiftout pin` | Drive pin [19:17] from TX, MSB first. Stall if empty. |
+| A | `publish` | Copy eight most recent samples to RX. Stall if full. |
+| B | `toggle pin` | Enable and invert a push-pull lane. Reject masked lanes. |
 | 0 | `halt` or `halt 1` | Bit 0 chooses success or software error. |
 | 1 | `drive oe,value` | Replace all enables [15:8] and data [7:0] atomically. Actively driving high on a masked lane halts with status 3. |
 | 2 | `delay n` | [15:0] consumes max(1, n) clocks including issue. Two drives separated by `delay 103` are 104 clocks apart. |

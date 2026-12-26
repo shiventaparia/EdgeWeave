@@ -1,0 +1,15 @@
+RTL
+PASS 256-word readback, 768 bytes and bounds
+PASS two 16-byte full duplex SPI frames, one load, TX/RX stalls and final drain
+PASS STOP and illegal open-drain shift
+IHP CMOS5L functional cells with latch banks
+PASS 256-word readback, 768 bytes and bounds
+PASS two 16-byte full duplex SPI frames, one load, TX/RX stalls and final drain
+PASS STOP and illegal open-drain shift
+Generic synthesized netlist, Yosys 0.72+post, synth -flatten, check -assert
+PASS 256-word readback, 768 bytes and bounds
+PASS two 16-byte full duplex SPI frames, one load, TX/RX stalls and final drain
+PASS STOP and illegal open-drain shift
+Service test, WATCHDOG=64
+PASS 32 serviced RX publications across 14 watchdog windows, then stalled host releases pins
+Icarus Verilog 13, no SDF, no timing closure claim.
