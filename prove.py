@@ -1,5 +1,6 @@
 """Prove control and pad invariants with Yosys SAT. No FPGA or PDK needed."""
 import argparse
+import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -13,11 +14,12 @@ PROPERTIES = """
     if (!started) assume(!rst_n);
     if (started) begin
       assert(length <= 256);
-      assert(parser == IDLE || parser == LOAD_WORD || parser == LOAD_OD);
+      assert(parser != LOAD_TX || (busy && streaming && !tx_valid && parts<=1));
+      assert(!rx_valid || streaming);
       assert(parser != LOAD_WORD || (loading && length < 256 && parts <= 5));
       assert(parser != LOAD_OD || parts <= 1);
       assert(!committed || (!loading && length != 0));
-      assert(!busy || (committed && parser == IDLE && status == 0));
+      assert(!busy || (committed && (parser == IDLE || parser == LOAD_TX) && status == 0));
       assert(busy || (pad_oe == 0 && pad_out == 0));
       assert((pad_oe & pad_out & od) == 0);
       assert(budget <= WATCHDOG);
@@ -30,10 +32,14 @@ PROPERTIES = """
           assert(od == $past(od) && length == $past(length));
           if ($past(stop_now)) assert(!busy && status == 7);
           else if ($past(budget) == 0) assert(!busy && status == 4);
+          else if (busy && $past(streaming && pop)) assert(budget==WATCHDOG);
           else if (busy) assert(budget == $past(budget) - 1);
+          if ($past(rx_valid && !pop)) begin
+            assert(rx_valid && rx_byte==$past(rx_byte));
+          end
         end else if (busy) begin
-          assert($past(committed && request && parser == IDLE && h_data == 3));
-          assert(budget == WATCHDOG && pc == 0 && samples == 0);
+          assert($past(committed && request && parser == IDLE && (h_data == 3 || h_data == 9)));
+          assert(budget == WATCHDOG && pc == 0 && history == 0 && !rx_valid && !tx_valid);
         end
       end
     end
@@ -58,11 +64,14 @@ def instrument(source):
 def run(source, mutation=False):
     with TemporaryDirectory(prefix="edgeweave-proof-") as tmp:
         Path(tmp, "proof.v").write_text(source)
+        yosys=os.environ.get("YOSYS","yosys")
+        help_text=subprocess.check_output([yosys,"-Q","-T","-p","help chformal"],text=True)
+        lower="async2sync; chformal -lower; " if "-lower" in help_text else ""
         script = ("read_verilog -formal proof.v; prep -top edgeweave; "
-                  "opt_clean -purge; sat -set-assumes -prove-asserts "
+                  + lower + "opt_clean -purge; sat -set-assumes -prove-asserts "
                   + ("-seq 65 -falsify" if mutation else
                      "-tempinduct -seq 2 -maxsteps 10 -verify"))
-        result = subprocess.run(["yosys", "-p", script], cwd=tmp,
+        result = subprocess.run([yosys, "-p", script], cwd=tmp,
                                 capture_output=True, text=True, timeout=120)
         marker = "model found: FAIL!" if mutation else "Induction step proven: SUCCESS!"
         if result.returncode or marker not in result.stdout:

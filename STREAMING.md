@@ -61,3 +61,14 @@ With no traffic the watchdog still releases the pins after 100 ms.
 Continuous operation requires servicing the engine, including during long
 idle periods through firmware heartbeat publications or host restart.
 There is no nested hardware loop stack.
+
+## Formal checks
+
+Run `python prove.py --mutation` with native Yosys. An induction proof
+with arbitrary fetch data checks the pad rules, parser states, stalled RX
+data, watchdog refresh and stop priorities. The guard-removal mutation must
+produce a counterexample. The store miter compares latch inputs, enables,
+payload and read paths against revision 65bade4. It separately compares
+the v2 ASIC PC against the v2 behavioral controller. It excludes idle
+LOAD_TX, which the induction proof shows is unreachable. The old wrapper
+comparison now accounts for the two formerly reserved output bits.

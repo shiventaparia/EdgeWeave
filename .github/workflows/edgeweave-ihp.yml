@@ -8,7 +8,7 @@ permissions:
   contents: read
 concurrency:
   group: edgeweave-ihp
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   gds:
     if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/streaming-v2'
@@ -254,6 +254,8 @@ jobs:
           done
           cp "$RUNNER_TEMP/udp.v" "$RUNNER_TEMP/sg13cmos5l_udp.v"
           cp "$RUNNER_TEMP/stdcell.v" "$RUNNER_TEMP/sg13cmos5l_stdcell.v"
+          iverilog -B "$base" -g2012 -s tb_service -o "$RUNNER_TEMP/service.vvp" rtl/edgeweave.v sim/tb_service.v
+          vvp -M "$base" "$RUNNER_TEMP/service.vvp"
           python3 verify.py --ihp-cells "$RUNNER_TEMP"
           python3 verify.py --demo --netlist "$RUNNER_TEMP/design.v"
           python3 stream.py --netlist "$RUNNER_TEMP/design.v"
@@ -263,11 +265,22 @@ jobs:
           ref: 65bade4c2d44f172ef5e872c829d83af14af1af5
           path: original
           persist-credentials: false
-      - name: Prove arbitrary-state data and control equivalence
+      - name: Check pad interface, memory equivalence and streaming control
         run: |
-          cmp original/rtl/tt_um_edgeweave.v rtl/tt_um_edgeweave.v
+          # v2 uses the two formerly reserved outputs. Keep all legacy pins.
+          python3 - <<'PY'
+          from pathlib import Path
+          def legacy(path):
+              body = Path(path).read_text().split('module tt_um_edgeweave',1)[1]
+              return ''.join(line.split('//')[0].strip() for line in body.splitlines())
+          v2 = legacy('rtl/tt_um_edgeweave.v')
+          assert 'samples[9:8]' in v2
+          v1 = v2.replace('wire [9:0] samples;', 'wire [7:0] samples;').replace('samples[9:8]',"2'b00")
+          assert v1 == legacy('original/rtl/tt_um_edgeweave.v')
+          PY
           python3 asic/store_miter.py original/rtl/edgeweave.v > "$RUNNER_TEMP/proof.v"
-          pip install yowasp-yosys
+          pip install yowasp-yosys==0.72.0.0.post1310
+          YOSYS=yowasp-yosys python3 prove.py
           yowasp-yosys -p "read_verilog -sv $RUNNER_TEMP/proof.v; prep -top proof -flatten; check -assert; sat -verify -prove mismatch 0" > "$RUNNER_TEMP/proof.log" || { tail -30 "$RUNNER_TEMP/proof.log"; exit 1; }
           tail -16 "$RUNNER_TEMP/proof.log"
   precheck_report:

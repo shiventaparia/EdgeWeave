@@ -13,3 +13,9 @@ PASS STOP and illegal open-drain shift
 Service test, WATCHDOG=64
 PASS 32 serviced RX publications across 14 watchdog windows, then stalled host releases pins
 Icarus Verilog 13, no SDF, no timing closure claim.
+PASS Induction step proven: SUCCESS!
+Negative control: require a counterexample with the open-drain guard removed
+PASS model found: FAIL!
+PASS Induction step proven: SUCCESS!
+Store and PC miter, Yosys 0.72+post
+SAT proof finished - no model found: SUCCESS!
