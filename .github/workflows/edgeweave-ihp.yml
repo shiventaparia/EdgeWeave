@@ -37,7 +37,7 @@ jobs:
           assert cfg["GRT_LAYER_ADJUSTMENTS"] == [0.30, 0.40, 0.30, 0.20]
           assert cfg["CTS_APPLY_NDR"] == "root_only"
           seeds = cfg["MANUAL_GLOBAL_PLACEMENTS"]
-          assert len(seeds) == len({tuple(p["location"]) for p in seeds.values()}) == 11805
+          assert len(seeds) == len({tuple(p["location"]) for p in seeds.values()}) == 11884
           assert sum(n.endswith(".drive_i") for n in seeds) == 768
           assert sum(n.endswith(".data_i") for n in seeds) == 384
           assert sum(n.endswith(".feedback_i") for n in seeds) == 384
@@ -81,6 +81,8 @@ jobs:
         with:
           pdk: ihp-sg13cmos5l
           tools-ref: a329b99ef7e38e8c7953c06e2a02fb94bf67dbdd
+      - name: Verify placement identities against the repaired V2 graph
+        run: python3 asic/remap_store.py runs/wokwi/*-openroad-repairdesignpostgpl/tt_um_edgeweave.def --check
       - name: Collect intermediate evidence even if the action timed out
         if: always()
         run: python3 asic/capture_stages.py
@@ -219,7 +221,7 @@ jobs:
           assert cfg["GRT_LAYER_ADJUSTMENTS"] == [0.30, 0.40, 0.30, 0.20]
           assert cfg["CTS_APPLY_NDR"] == "root_only"
           seeds = cfg["MANUAL_GLOBAL_PLACEMENTS"]
-          assert len(seeds) == len({tuple(p["location"]) for p in seeds.values()}) == 11805
+          assert len(seeds) == len({tuple(p["location"]) for p in seeds.values()}) == 11884
           assert sum(n.endswith(".drive_i") for n in seeds) == 768
           assert sum(n.endswith(".data_i") for n in seeds) == 384
           assert sum(n.endswith(".feedback_i") for n in seeds) == 384

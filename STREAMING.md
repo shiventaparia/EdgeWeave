@@ -72,3 +72,18 @@ payload and read paths against revision 65bade4. It separately compares
 the v2 ASIC PC against the v2 behavioral controller. It excludes idle
 LOAD_TX, which the induction proof shows is unreachable. The old wrapper
 comparison now accounts for the two formerly reserved output bits.
+
+## Physical placement
+
+[First streaming revision with passing regression](https://github.com/shiventaparia/EdgeWeave/actions/runs/51929380308)
+stopped at manual placement. V2 renumbered synthesis cells. On the repaired
+DEF from stage 32, all 384 staging reset inputs now connect to ties starting
+at suffix 233. The checked-in 168 combinational placements come from
+projecting that net graph onto the bank grid. The 11,884 placement names
+and coordinates were checked against this snapshot. Estimated peak cuts
+fell from 703 to 607. This estimate does not establish routability.
+
+To audit, extract the stage 32 DEF from GDS_logs, then run
+`python asic/remap_store.py path/to/tt_um_edgeweave.def --check`.
+The seed list is printed in CSV column order after the word `seed`.
+Recompute after RTL, toolchain or synthesis changes.

@@ -2,9 +2,11 @@
 from pathlib import Path
 from placement import locations
 import bisect, collections, re, sys
-defs = sorted(Path(sys.argv[1]).rglob("*.def"))
+src = Path(sys.argv[1])
+early = src.is_file()
+defs = [src] if early else sorted(src.rglob("*.def"))
 print("DEF snapshots", [p.parent.name for p in defs])
-snapshot = [p for p in defs if "resizertimingpostcts" in p.parent.name or p.parent.name.endswith("-openroad-cts")][-1]
+snapshot = src if early else [p for p in defs if "resizertimingpostcts" in p.parent.name or p.parent.name.endswith("-openroad-cts")][-1]
 print("Measured snapshot",snapshot)
 data = snapshot.read_text().replace(chr(92),"")
 units = int(re.search(r"UNITS DISTANCE MICRONS (\d+)",data)[1])
@@ -41,8 +43,8 @@ def component_map(path):
     items = src.split("COMPONENTS ")[1].split("END COMPONENTS")[0]
     return {n:(c,int(x)/units,int(y)/units) for n,c,x,y in re.findall(
         r"- (\S+) (\S+)[^;]*?\+ (?:PLACED|FIXED) \( (\d+) (\d+) \)",items)}
-before = component_map(next(p for p in defs if "repairdesignpostgpl" in p.parent.name))
-seeded = component_map(next(p for p in defs if "manualglobalplacement" in p.parent.name))
+before = pos if early else component_map(next(p for p in defs if "repairdesignpostgpl" in p.parent.name))
+seeded = pos if early else component_map(next(p for p in defs if "manualglobalplacement" in p.parent.name))
 near = collections.defaultdict(list)
 nets = []
 clocked = set()
@@ -67,6 +69,13 @@ def measure(xy):
             cross[k]+=int(a<(k+1)*100<b)
     return list(map(round,lengths)), max(cross),cross
 base = {n:t[1:] for n,t in pos.items()}
+if early:
+    # Project the actual V2 post-repair graph onto the stable bank grid.
+    for reg, tie in ties.items():
+        x,y=fixed[reg]["location"]
+        assert pos[tie][0]=="sg13cmos5l_tiehi"
+        fixed[tie]={"location":[x,round(y+3*3.78,3)]}
+    base.update({n:tuple(item["location"]) for n,item in fixed.items()})
 print("Baseline span and cuts",measure(base))
 # Use only unseeded gates present before manual placement. Exclude clocks, sequential cells and ties.
 valid = {n for n,(c,x,y) in pos.items() if n in before and n in seeded and n not in clocked
@@ -115,3 +124,12 @@ assert all(n in before for n in ties.values())
 plan=search(expanded,8)
 for n,(x,y) in sorted(plan.items()):
     print("seed",n,xs.index(x),ys.index(y))
+
+if "--check" in sys.argv:
+    from placement import place_reset_ties,place_controls
+    expected=place_controls(place_reset_ties(locations()))
+    assert set(expected)<=before.keys(), sorted(set(expected)-before.keys())[:20]
+    assert all(tie in expected for tie in ties.values())
+    assert len(expected)==len(set(tuple(v["location"]) for v in expected.values()))
+    assert all(n in valid for n in expected.keys()-fixed.keys()-set(ties.values()))
+    print("PASS",len(expected),"unique physical seeds including all reset tie connections")
