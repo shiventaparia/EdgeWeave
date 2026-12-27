@@ -122,6 +122,14 @@ def search(allowed, limit=20):
 assert not (set(fixed)-before.keys())
 assert all(n in before for n in ties.values())
 plan=search(expanded,8)
+# Run 51930765451 added a ninth load (antenna diode) to this buffer.
+# Keep its eight sinks close enough to shorten the exposed wire.
+cluster = ["_4120_", "_4123_", "_4128_", "_4131_", "_4119_",
+           "_4134_", "_4140_", "_4144_", "_4198_"]
+assert sorted(cluster) in near["_4119_"], "Recheck the eight-load buffer after synthesis"
+for i,n in enumerate(cluster):
+    plan[n] = (xs[15+i%3], ys[73+i//3])
+print("Clustered placement",len(plan),measure({**base,**plan}))
 for n,(x,y) in sorted(plan.items()):
     print("seed",n,xs.index(x),ys.index(y))
 

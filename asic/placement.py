@@ -94,5 +94,5 @@ def place_controls(cells):
             assert 3 < x < 1705 and 4 < y < 702
             cells[name] = {"location": [x, round(y, 3)], "orientation": "N"}
     assert max(bins.values()) <= 8
-    assert len(cells) == len({tuple(c["location"]) for c in cells.values()}) == 11884
+    assert len(cells) == len({tuple(c["location"]) for c in cells.values()}) == 11893
     return cells

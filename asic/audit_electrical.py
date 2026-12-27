@@ -49,6 +49,15 @@ for k,v in sorted(metrics.items()):
         print("final",k,v)
 for path in sorted(root.glob("*-openroad-checkantennas*/reports/antenna_summary.rpt"))[-1:]:
     print(path,path.read_text()[:1800])
+errors = []
+for metric in ("antenna__violating__nets", "antenna__violating__pins",
+               "design__critical_disconnected_pin__count", "design__lvs_error__count",
+               "magic__drc_error__count", "route__antenna_violation__count", "route__drc_errors"):
+    if metrics[metric] != 0:
+        errors.append(f"{metric} = {metrics[metric]}")
+for metric in ("timing__setup__ws", "timing__hold__ws"):
+    if not float(metrics[metric]) >= 0:
+        errors.append(f"{metric} = {metrics[metric]}")
 for f in reports:
     print("CORNER",f.parent.name)
     for s in (f.parent/"resolved.sdc").read_text().splitlines():
@@ -71,6 +80,7 @@ for f in reports:
     print("Violating rows",f.parent.name,{k:len(v) for k,v in bad.items()})
     for section,rows in sorted(bad.items()):
         assert all(r[2]!="?" and r[3]!="?" for r in rows),section
+        errors.append(f"{f.parent.name} {section} violations = {len(rows)}")
         bynet={r[2]:r for r in rows}
         print("Pin classes",section,collections.Counter(r[4] for r in rows))
         print("GROUP",section,len(rows),"nets",len(bynet),"affected",collections.Counter(r[4] for r in bynet.values()),"cells",collections.Counter(r[5] for r in bynet.values()).most_common(8))
@@ -81,3 +91,6 @@ for f in reports:
                 r=min(x for x in rows if x[4]==c)
                 group=nodes.get(r[2],[])
                 print("CLASS",c,r,"diodes",sum(p.startswith("ANTENNA") for p in group),"pins",len(group),group[:3])
+
+if errors:
+    raise SystemExit("\n".join(errors))

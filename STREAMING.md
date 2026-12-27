@@ -79,7 +79,12 @@ comparison now accounts for the two formerly reserved output bits.
 stopped at manual placement. V2 renumbered synthesis cells. On the repaired
 DEF from stage 32, all 384 staging reset inputs now connect to ties starting
 at suffix 233. The checked-in 168 combinational placements come from
-projecting that net graph onto the bank grid. The 11,884 placement names
+projecting that net graph onto the bank grid. A further nine placements group buffer
+`_4119_` with its eight sinks. In [run 51930765451](https://github.com/shiventaparia/EdgeWeave/actions/runs/51930765451)
+an antenna diode on that wire raised fanout to nine against a limit of
+eight. The electrical audit now fails on violations in any corner.
+
+The 11,893 placement names
 and coordinates were checked against this snapshot. Estimated peak cuts
 fell from 703 to 607. This estimate does not establish routability.
 
