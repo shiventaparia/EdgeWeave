@@ -1,6 +1,6 @@
 # EdgeWeave | When the right byte arrives on the wrong clock
 
-[Jane Street Protocol Emulator ASIC Competition](https://blog.janestreet.com/protocol-emulator-asic-competition/) · [Build #15](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782) · [Reproduce the experiment](README.md#replay-the-timing-experiment)
+[Jane Street Protocol Emulator ASIC Competition](https://blog.janestreet.com/protocol-emulator-asic-competition/) · [V2 verification](results/v2.md) · [Reproduce the experiment](REPLAY.md)
 
 Two I²C programs read the same register. Both return `0x4C`, finish on the same cycle and report success. One releases the clock a tick late. How would a test catch it?
 
@@ -53,6 +53,30 @@ We left the RTL, constraints and physical implementation alone and wrote an 81-w
 
 The first version of the firmware could mistake its own reset pulse for the device’s presence: the input synchronizer had not yet seen the released line. A second deliberate error sampled too early without changing the slot length. The [pin-level bench](sim/tb_onewire.v) rejects both. Run `python verify.py --onewire` for the fast replay. The quick six-byte demo and fault recovery also passed functional gate simulation on the [checksum-verified build #15 netlist](ONEWIRE.md#replaying-the-routed-build), without delay annotation or a fresh layout. This is digital verification of a single transaction, not a thermometer driver or hardware interoperability result.
 
+## Changing the data while the program runs
+
+For the first SPI programs we encoded every MOSI edge into the image. Sending another payload meant loading another program. A rolling sample register also lost the oldest bit on the ninth sample. V2 separates the stream of bytes from the schedule of edges.
+
+The [66-word controller](examples/spi_stream16.ew) uses the only counter for the number of bytes. It repeats this instruction sequence eight times inside the loop, once per bit.
+
+```text
+shiftout 0
+delay 10
+toggle 2
+delay 8
+sample 1
+delay 2
+toggle 2
+```
+
+The two toggles mark the rising and falling SCK edges. With data ready, one bit takes 24 clocks. The last toggle leaves SCK low. That is where the program can safely pause to publish a received byte or wait for more TX data, provided the peripheral tolerates gaps. At 12 MHz, each buffered byte buys the host roughly 16 µs of shifting time. Slower service extends the low interval.
+
+The host can verify the full image before the first frame, then change the payload between frames without touching instruction memory. [The same routed wrapper](results/v2.md) sent and received two different 16-byte frames. For a long-running program, consuming a published byte refreshes the watchdog. The host must keep servicing it. A wedged host leaves the pins released after the watchdog expires.
+
+### Switching sides of the bus
+
+Reload the [SPI peripheral program](PERIPHERALS.md) and the same pins listen for the sensor ID command `D0` and return `60`. A wrong command takes the software error path. If the clock stops, a bounded wait releases the pins. The firmware models one register on a dedicated bus and expects chip select to stay asserted. Another image drives a WS2812B pixel by choosing 4 or 10 high clocks in each 15-clock bit cell. Neither example needs a protocol-specific hardware block.
+
 ## Two protocols on one instruction stream
 
 Can the same engine transmit UART without missing a single SPI edge?
@@ -68,16 +92,16 @@ terminates both transfers, including any unfinished UART character.
 
 ## What can go wrong
 
-- **A program never finishes.** A 1,200,000-cycle watchdog bounds a run to 100 ms at 12 MHz. A host stop can also release the outputs. [Control proofs](README.md#can-arbitrary-firmware-leave-a-pin-driven) use arbitrary fetched instructions. Removing the open-drain guard must produce a counterexample.
+- **A program never finishes.** Legacy RUN has a 1,200,000-cycle budget (100 ms at 12 MHz). Only a valid RX consumption during STREAM can renew it. A host stop can also release the outputs. [Control proofs](REPLAY.md#can-arbitrary-firmware-leave-a-pin-driven) use arbitrary fetched instructions. Removing the open-drain guard must produce a counterexample.
 - **An address wraps.** A nine-bit counter represents the address after slot 255. The [pin test](sim/tb_store_pins.v) checks all 256 slots twice, overflow, a direct jump to 255 and reset while driving. The ASIC uses sixteen banks of sixteen 24-bit words. A [SAT comparison](asic/store_miter.py) checks the store logic against the earlier implementation under ideal cell functions.
 - **The physical implementation changes behavior.** In [build #12](BUILD_HISTORY.md#why-22d9cb9-was-rejected), the first word was correct but two fetch-address bits stayed unknown. Reset and reload failed at 9,450 ns. Dedicated multiplexers now select zero at all nine program-counter inputs on synchronous reset.
 - **A passing layout still has overloaded nets.** Build #13 spent 17,620 seconds repairing timing after clock tree synthesis and timed out during DRC. We placed 384 recurring feedback delays up front. Build #14 passed the official jobs but left 24 distinct nets above electrical limits. All 24 reached beyond 300 µm in a placement survey. Using that threshold for global-route repair inserted 1,454 buffers on 793 nets. Standard-cell area increased 2.40% and minimum hold slack fell from +0.1280 to +0.0636 ns. [The final electrical checks](BUILD_HISTORY.md#shorter-control-paths-in-build-15) found zero remaining violations.
 
 ## What the evidence supports
 
-[Source 79fbef5](https://github.com/shiventaparia/EdgeWeave/commit/79fbef546788a34598612b1a79b68fc13a7677db) produced the [8×4 IHP CMOS5L layout](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/artifacts/17090921847). Routing, Magic DRC, LVS and antenna checks were clean. [Precheck](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154143818956) passed all ten cases. The [gate test](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154122780477) and [routed pin comparison](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782/job/154122780528) used the same package.
+[EdgeWeave V2](results/v2.md) passed all seven jobs in [one Tiny Tapeout run](https://github.com/shiventaparia/EdgeWeave/actions/runs/52092627488). The 8 × 4 CMOS5L layout passed ten prechecks, routing, antenna, DRC and LVS. The electrical audit rejects any reported fanout, capacitance or slew failure in any of the three corners. This mattered in practice. One antenna diode took a buffer from eight loads to nine despite a passing layout job. [Moving the loads and one mux](STREAMING.md#physical-placement) fixed the physical issues while keeping the limit at eight.
 
-The extracted reports cover fast, typical and slow corners with nominal interconnect at 83.33 ns and 0.25 ns uncertainty. Worst setup slack is **0.0000 ns** with latch time borrowing. There is no demonstrated positive setup margin. Functional gate simulations used cell models without delay annotation. The [PYNQ-Z2 lab](fpga/LAB.md) is a procedure for future hardware measurements. We have no physical board or silicon results to report.
+The extracted reports cover fast, typical and slow corners with nominal interconnect at 83.33 ns and 0.25 ns uncertainty. Worst setup slack is **0.0000 ns** with latch time borrowing. Worst hold slack is **+0.1361 ns**. There is no demonstrated positive setup margin. Functional gate simulations used cell models without delay annotation. The [PYNQ-Z2 lab](fpga/LAB.md) is a procedure for future hardware measurements. We have no physical board or silicon results to report.
 
 A host must reload after power loss. Open-drain buses need external pull-ups. The two-stage synchronizer adds latency, and one instruction stream shares its timing budget across lanes. A new protocol must fit the 256-word store and the available cycles between edges.
 

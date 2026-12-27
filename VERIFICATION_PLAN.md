@@ -1,6 +1,12 @@
 # How to tell whether two pin programs are equivalent
 
-[IHP store comparison](asic/STORE.md#reproduce-the-functional-comparison) | [Physical verification results](BUILD_HISTORY.md)
+[IHP store comparison](asic/STORE.md#reproduce-the-functional-comparison) | [V2 physical verification](results/v2.md) | [Previous layouts](BUILD_HISTORY.md)
+
+## V2 streaming test strategy
+
+[The bench](sim/tb_stream.v) fills all 256 addresses with varying words and compares each of the 768 readback bytes. One extra read must raise status 6. It then loads the 66-word mode 0 program once. A target model changes MISO on falling edges and checks MOSI on rising edges. Each of two different frames needs exactly 128 rising edges under a single active chip select. Each high phase and every low phase within a byte must last 12 clocks. Between bytes the consumer can stall. The host deliberately withholds a POP for 300 clocks, reads both nibbles and checks the final byte even after HALT. The same bench runs against RTL, functional IHP cells and the routed wrapper.
+
+[The service test](sim/tb_service.v) uses a shortened 64-clock watchdog in RTL to cross multiple timeouts with regular reads. It stops servicing RX and requires status 4, released outputs and the pending byte still readable. [The formal checks](STREAMING.md#formal-checks) cover control invariants separately. [The routed peripheral tests](sim/tb_peripherals.v) cover wrong commands, clock stalls and the timing of the reply, pixel and sensor waveforms.
 
 ## An experiment with a negative control
 

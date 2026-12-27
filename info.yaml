@@ -1,9 +1,9 @@
 # Tiny Tapeout project information
 project:
   title:        "EdgeWeave"      # Project title
-  author:       "EdgeWeave project"      # Your name
+  author:       "Shiven Taparia"      # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description:  "Programmable pin timing engine"      # One line description of what your project does
+  description:  "Eight-lane programmable protocol emulator with streaming TX, RX and program readback"      # One line description of what your project does
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
   clock_hz:     12000000       # Clock frequency in Hz (or 0 if not applicable)
 

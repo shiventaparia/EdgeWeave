@@ -1,12 +1,15 @@
 # EdgeWeave host interface and instruction set
 
-[Competition write-up](COMPETITION.md) · [ASIC program store](asic/STORE.md) · [Build #15 evidence](BUILD_HISTORY.md#shorter-control-paths-in-build-15)
+[Competition write-up](COMPETITION.md) · [ASIC program store](asic/STORE.md) · [V2 evidence](results/v2.md)
 
 ## Data path
 
 ```mermaid
 flowchart LR
     Host -->|4-bit loader| Store[256 x 24 words]
+    Store -->|readback| Host
+    Host --> TX[TX byte + shifter]
+    TX --> Drive
     Store --> Execute[PC + instruction decoder]
     Execute <--> Timers[Count, delay, wait and watchdog]
     Execute --> Drive[Output value and enable]
@@ -14,6 +17,8 @@ flowchart LR
     Pads --> Sync[Two-stage input synchronizers]
     Sync --> Execute
     Execute --> Sample[Status and rolling sample byte]
+    Sample --> RX[RX byte]
+    RX --> Host
     Sample --> Host
 ```
 
@@ -58,13 +63,13 @@ After busy falls, read status with `ui_in[6]=0`. On success, set it to 1 and use
 
 All termination paths clear the output enables. Open-drain lanes require external pull-ups. A timeout can release the controller while a target still holds the bus low.
 
-## Streaming extension on the experimental layout
+## V2 streaming and program readback
 
 After COMMIT, command 8 reads one byte through the sample selector.
 Read high, middle and low bytes of every word before starting. The cursor
-increments automatically. Overrun or a read after RUN returns status 6.
+increments automatically. Overrun or a read after execution returns status 6. See [firmware and host code](STREAMING.md#host-interface).
 
-Command 9 starts streaming with empty buffers. With TX ready high, send
+Command 9 starts streaming with empty buffers. Only this mode permits opcodes 9, A and B. Legacy RUN stops with status 5 on any of them. With TX ready high, send
 6 then two payload nibbles, high first. Both nibbles are data even if 5.
 With RX valid high, read the stable byte using the sample selector then
 send 7 to consume. Drain after HALT before restarting. Poll flags on each
@@ -78,9 +83,9 @@ The opcode occupies bits 23:20. DELAY, WAIT, SHIFTOUT and PUBLISH may take multi
 
 | Op | Assembly | Fields and behavior |
 | --- | --- | --- |
-| 9 | `shiftout pin` | Drive pin [19:17] from TX, MSB first. Stall if empty. |
+| 9 | `shiftout pin` | Drive pin [19:17] from TX, MSB first. Stall if empty. A high bit on a masked lane stops with status 3. |
 | A | `publish` | Copy eight most recent samples to RX. Stall if full. |
-| B | `toggle pin` | Enable and invert a push-pull lane. Reject masked lanes. |
+| B | `toggle pin` | Enable and invert push-pull pin [19:17]. Reject masked lanes. |
 | 0 | `halt` or `halt 1` | Bit 0 chooses success or software error. |
 | 1 | `drive oe,value` | Replace all enables [15:8] and data [7:0] atomically. Actively driving high on a masked lane halts with status 3. |
 | 2 | `delay n` | [15:0] consumes max(1, n) clocks including issue. Two drives separated by `delay 103` are 104 clocks apart. |

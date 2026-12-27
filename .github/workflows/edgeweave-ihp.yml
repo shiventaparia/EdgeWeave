@@ -1,17 +1,28 @@
 name: EdgeWeave IHP layout and checks
 on:
   push:
-    branches: [experiment/streaming-v2]
-    paths: ['rtl/**', 'asic/**', 'src/**']
+    branches: [main, experiment/streaming-v2]
+    paths:
+      - 'rtl/**'
+      - 'asic/**'
+      - 'src/**'
+      - 'test/**'
+      - 'sim/**'
+      - 'examples/**'
+      - '*.py'
+      - 'docs/info.md'
+      - 'info.yaml'
+      - 'RTL_CHECKPOINT.md'
+      - '.github/workflows/edgeweave-ihp.yml'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: edgeweave-ihp
+  group: edgeweave-ihp-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   gds:
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/streaming-v2'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/streaming-v2')
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     steps:
@@ -76,7 +87,7 @@ jobs:
       - name: Journal physical stages until the action returns
         run: |
           python3 asic/capture_stages.py --watch </dev/null >"$RUNNER_TEMP/journal.log" 2>&1 &
-      - uses: TinyTapeout/tt-gds-action@715292c32fb10dbb8efe8e4378e66828e6977c05
+      - uses: TinyTapeout/tt-gds-action@cb8b42247b1281559588339aa31dc0229e10a273 # ttihp27a
         timeout-minutes: 345
         with:
           pdk: ihp-sg13cmos5l
@@ -110,16 +121,16 @@ jobs:
           fi
   precheck:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/streaming-v2'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/streaming-v2')
     runs-on: ubuntu-26.04
     timeout-minutes: 180
     steps:
-      - uses: TinyTapeout/tt-gds-action/precheck@715292c32fb10dbb8efe8e4378e66828e6977c05
+      - uses: TinyTapeout/tt-gds-action/precheck@cb8b42247b1281559588339aa31dc0229e10a273 # ttihp27a
         with:
           tools-ref: a329b99ef7e38e8c7953c06e2a02fb94bf67dbdd
   gl_test:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/streaming-v2'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/streaming-v2')
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -136,10 +147,10 @@ jobs:
         run: |
           python3 asic/sync.py tt-template
           sha256sum src/*.v
-      - uses: TinyTapeout/tt-gds-action/gl_test@715292c32fb10dbb8efe8e4378e66828e6977c05
+      - uses: TinyTapeout/tt-gds-action/gl_test@cb8b42247b1281559588339aa31dc0229e10a273 # ttihp27a
   electrical:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/streaming-v2'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/streaming-v2')
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     steps:
@@ -155,7 +166,7 @@ jobs:
           python3 asic/audit_electrical.py comparison/runs/wokwi
   routed_pins:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/streaming-v2'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/streaming-v2')
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
@@ -195,7 +206,7 @@ jobs:
           python3 stream.py --netlist "$RUNNER_TEMP/design.v"
           python3 peripherals.py --netlist "$RUNNER_TEMP/design.v"
   regression:
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/streaming-v2'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/streaming-v2')
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
@@ -259,6 +270,8 @@ jobs:
           iverilog -B "$base" -g2012 -s tb_service -o "$RUNNER_TEMP/service.vvp" rtl/edgeweave.v sim/tb_service.v
           vvp -M "$base" "$RUNNER_TEMP/service.vvp"
           python3 verify.py --ihp-cells "$RUNNER_TEMP"
+          python3 stream.py --emit 16 | diff -u examples/spi_stream16.ew -
+          python3 verify.py --parallel --all-replies
           python3 verify.py --demo --netlist "$RUNNER_TEMP/design.v"
           python3 stream.py --netlist "$RUNNER_TEMP/design.v"
           python3 peripherals.py --netlist "$RUNNER_TEMP/design.v"

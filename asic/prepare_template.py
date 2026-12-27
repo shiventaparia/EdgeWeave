@@ -12,8 +12,8 @@ target=args.template.resolve()
 f=target/"info.yaml"
 s=f.read_text()
 for a,b in {'title:        ""':'title:        "EdgeWeave"',
-            'author:       ""':'author:       "EdgeWeave project"',
-            'description:  ""':'description:  "Programmable pin timing engine"',
+            'author:       ""':'author:       "Shiven Taparia"',
+            'description:  ""':'description:  "Eight-lane programmable protocol emulator with streaming TX, RX and program readback"',
             'clock_hz:     0':'clock_hz:     12000000',
             'tiles: "1x1"':'tiles: "8x4"',
             '"tt_um_example"':'"tt_um_edgeweave"',
@@ -65,7 +65,12 @@ for p in [target/"test"/"tb.v",target/"test"/"Makefile"]:
 mk=target/"test"/"Makefile"
 mk.write_text(mk.read_text().replace("SRC_DIR = $(PWD)/../src","SRC_DIR = $(PWD)/../rtl"))
 copy(root/"asic"/"test.py",target/"test"/"test.py")
-(target/"docs"/"info.md").write_text("# EdgeWeave\n\n"+(root/"RTL_CHECKPOINT.md").read_text())
+# The concise datasheet is maintained independently of the repository ISA guide.
+datasheet = root / "docs/info.md"
+sections = [s for s in datasheet.read_text(encoding="utf-8").splitlines() if s.startswith("## ")]
+if sections != ["## How it works", "## How to test", "## External hardware"]:
+    raise SystemExit("Unexpected Tiny Tapeout datasheet sections")
+copy(datasheet, target / "docs/info.md")
 
 if args.private_ci:
     workflows=target/".github"/"workflows"

@@ -50,11 +50,11 @@ The first command runs 22 Python tests. The second includes them and runs the RT
 
 ### Can arbitrary firmware leave a pin driven?
 
-Run **python prove.py --mutation** with Yosys (tested with 0.23). [The proof](prove.py) uses temporal induction after a synchronous reset. Each instruction fetch is a fresh arbitrary 24-bit word, even if the program jumps back to the same address. The host request, nibble and pad inputs can change each cycle. No well-behaved firmware assumption is needed.
+Run **python prove.py --mutation** with Yosys (V2 tested with 0.72). [The proof](prove.py) uses temporal induction after a synchronous reset. Each instruction fetch is a fresh arbitrary 24-bit word, even if the program jumps back to the same address. The host request, nibble and pad inputs can change each cycle. No well-behaved firmware assumption is needed.
 
 * An idle engine has zero output enables. No enabled open-drain lane drives a high value.
 * Only a committed image can start. The loader cannot append past the 256-word limit. The open-drain mask and length remain stable during execution.
-* Each continuing busy cycle consumes one unit of budget. A zero budget terminates the run on the next edge, with reset and STOP taking priority. A new RUN can start again.
+* Each continuing busy cycle consumes one unit of budget unless a streaming host consumes a valid RX byte and refreshes it. A zero budget terminates the run on the next edge, with reset and STOP taking priority. A new RUN can start again.
 
 The optional negative control removes the open-drain guard in a temporary copy. Success requires a counterexample within 65 steps. The solver prints FAIL for that intentionally unsafe design. The abstraction covers digital control safety. It cannot establish RAM contents, protocol timing, metastability behavior or physical electrical limits.
 

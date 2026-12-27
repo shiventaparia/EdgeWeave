@@ -1,65 +1,107 @@
-# EdgeWeave
+# EdgeWeave V2
 
-**Streaming v2 experiment** · [16-byte SPI test, host API and January 4 cutoff](STREAMING.md).
-Run `python stream.py` to check two different payloads with one firmware load.
-The new RTL requires a new layout. **Build 15 remains the fallback.**
+**One program controls eight bidirectional pins, one clock at a time.** Load new firmware to talk to an SPI sensor, then reload the same chip to play the sensor. V2 can also exchange two different 16-byte frames without reloading the program.
 
-One eight-pin engine changes protocols by loading firmware. The same Build 15
-layout can play either side of an SPI sensor ID exchange.
+[Competition write-up](COMPETITION.md) · [Instruction set and pinout](RTL_CHECKPOINT.md) · [Verification evidence](results/v2.md) · [Tiny Tapeout workflow](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml?query=branch%3Amain)
 
-```text
- Host ── nibble + request ──► loader ──► 256 × 24 program memory
-   ▲                                           │
-   │                                    sequencer + timer
-   │                                      │           ▲
-   └── ack, status, last 8 bits ◄── sampler│           │
-                                      ▲   ▼           │
-                                    8 lanes with synchronized inputs
+**IHP 130 nm CMOS5L · 8 × 4 tiles · 12 MHz · 256 × 24-bit program store**
+
+[Seven checks passed on V2](https://github.com/shiventaparia/EdgeWeave/actions/runs/52092627488), including the routed netlist and all ten Tiny Tapeout prechecks. Results are from simulation and layout tools. No physical board or silicon measurements are claimed.
+
+```mermaid
+flowchart LR
+    H["Host · 4-bit handshake"] -->|load| M["256 × 24 latch store"]
+    M -->|readback| H
+    M --> C["Sequencer · wait, loop, branch"]
+    H --> T["TX byte + shifter"]
+    T --> D["Drive value + enable masks"]
+    C --> D
+    D --> P["8 bidirectional pins"]
+    P --> S["Two-stage synchronizers"]
+    S --> C
+    S --> R["Sample history + RX byte"]
+    R -->|read and pop| H
+    C -->|status and flags| H
 ```
 
-| Firmware | Words | Evidence from RTL simulation |
-| --- | ---: | --- |
-| [UART TX](examples/uart_a6.ew) / [RX](examples/uart_rx.ew) | 23 / 12 | TX `A6` decoded at bit centers. RX checked all 256 bytes at three bit periods, plus a false start and a bad stop. |
-| [SPI controller](bus_examples.py) | 55 | Modes 0–3. In each mode the controller sends `D6` and accepts all 256 return bytes at 12 clocks per half-period. |
-| [I²C register read](examples/i2c_reg_read.ew) | 202 | Register `19` at address `52` (hex), repeated START, replies `B3` and `4C`, target NACKs, stretching and stuck SCL. |
-| [PS/2 receive](examples/ps2_rx.ew) | 27 | All 256 payloads on a device-supplied clock. Rejects all 11 single-bit flips in one test frame and times out on incomplete frames. |
-| [1-Wire master](examples/onewire_read.ew) | 81 | Reloaded on the same wrapper after UART TX. Reset, presence, command writes and first scratchpad-byte reads across all 256 reply values. |
+## What fits in one image?
 
-| [SPI peripheral](PERIPHERALS.md) | 61 | D0 → 60, three clock rates, incorrect command and timeout |
-| [WS2812B pixel](PERIPHERALS.md) | 101 | 24 pulse widths and two 300 µs resets |
-| [BME280 controller](PERIPHERALS.md) | 103 | Mode 0 ID read, simulated sensor |
-| [UART + SPI](PARALLEL.md) | 222 | Simultaneous transmission and exchange |
+| Firmware | Words | Test and observation |
+| --- | ---: | --- |
+| [Streaming SPI](examples/spi_stream16.ew) | 66 | Two 16-byte full-duplex frames from one load. The host deliberately delays reading a byte for 300 clocks. |
+| [SPI peripheral](PERIPHERALS.md) | 61 | Emulates a BME280 ID register. Accepts `D0` and replies `60` at three external clock rates. Rejects a wrong command and times out on a stopped clock. |
+| [SPI controller](bus_examples.py) / [sensor ID](peripherals.py) | 55 / 103 | Modes 0–3 with all 256 reply bytes per mode. A separate mode 0 program reads the simulated sensor. |
+| [WS2812B pixel](PERIPHERALS.md) | 101 | Sends 24 GRB bits at 800 kbit/s. Checks each pulse width and both 300 µs reset intervals. |
+| [UART and SPI together](PARALLEL.md) | 222 | A single output instruction changes UART data and drops SCK at tick 416. Tests 256 replies and 32 prefix faults. |
+| [I²C register read](examples/i2c_reg_read.ew) | 202 | Repeated START, clock stretching, three NACK positions and two stuck-clock cases. |
+| [UART TX](examples/uart_a6.ew) / [RX](examples/uart_rx.ew) | 23 / 12 | Decodes `A6` at bit centers. Receives all 256 bytes at three bit periods and detects framing faults. |
+| [PS/2 receiver](examples/ps2_rx.ew) | 27 | Tracks parity in the instruction address. Tests 256 payloads and all 11 single-bit flips of one frame. |
+| [1-Wire controller](ONEWIRE.md) | 81 | Reuses the UART pin in open-drain mode. Tests presence, command writes, 256 reply values and recovery. |
+
+The table combines RTL and routed tests. [See which programs ran on the routed netlist](results/v2.md#what-ran-where).
 
 ## The right byte hid a timing bug
 
-Both I²C programs report success and return 0x4C. One releases SCL a tick
-late. Comparing the pins finds the first difference at cycle **3,719**.
+Two I²C reads both return `0x4C` and finish on the same cycle. One releases SCL a clock late. A byte decoder misses it. Comparing the pins and output enables finds the first difference at cycle **3,719**.
 
-```sh
-python verify.py --demo --report edgeweave-trace.html
-python peripherals.py
-python verify.py --parallel
+```text
+SCL original  00000111111
+SCL shifted   00000011111
+                   ^
 ```
 
-Use Python 3.10+ and Icarus Verilog. [Replay guide](REPLAY.md) ·
-[FPGA sensor and LED lab](PERIPHERALS.md) · [Instruction set](RTL_CHECKPOINT.md)
-· [Competition write-up](COMPETITION.md) · [Build history](BUILD_HISTORY.md)
+The fault is deliberate. The two correct implementations, a 242-word reference and a 202-word loop, agree for **22,218 cycles** across seven scenarios. [Download the offline trace viewer](https://github.com/shiventaparia/EdgeWeave/raw/refs/heads/main/results/i2c-trace.html) and open the HTML locally, or [recreate it](REPLAY.md).
 
-## Submission and limits
+## Try V2
 
-[Build 15](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782)
-used [79fbef5](https://github.com/shiventaparia/EdgeWeave/commit/79fbef546788a34598612b1a79b68fc13a7677db).
-Keep that exact artifact for submission. The 8×4 layout met 12 MHz with zero
-worst setup slack. The [Build 15 pin tests](results/build15.txt) used its functional
-gate model. There are no physical board measurements for these demos.
-On Build 15, firmware fixes transmitted data at load time. Only the last eight samples
-survive and runs have a 100 ms watchdog and one loop counter.
+Run from the repository root with Python 3.10+ and Icarus Verilog (`iverilog` and `vvp`). The Python demo scripts use the standard library.
 
-[info.yaml](info.yaml), src/, test/ and docs/ are checked in. Run
-`python asic/sync.py ../ttihp-verilog-template` against template commit
-`3b87b05b738e62103995470f655c4d218d6407fb`. Edit rtl/ first and use
-`--write` to regenerate. The project workflow checks for drift.
+```sh
+python stream.py
+python peripherals.py
+python verify.py --demo --report edgeweave-trace.html
+python verify.py --parallel --all-replies
+```
 
-## License and AI use
+The first command checks all 768 program bytes, then compares every transmitted bit and received byte for two SPI frames. The second runs the peripheral, pixel and sensor demos. The third builds the timing viewer. The fourth tests two buses sharing one instruction stream.
 
-The RTL, software, tests and documentation are licensed under [Apache-2.0](LICENSE). AI assistance was used to develop and revise the RTL, firmware, assembler, testbenches, verification experiments and documentation. The measurements above come from simulations, software checks and physical design reports.
+### Send different data without changing firmware
+
+```sh
+python assemble.py examples/spi_stream16.ew --host 0
+```
+
+This prints the host nibbles through COMMIT. [The host adapter example](STREAMING.md#host-interface) verifies the image byte by byte with command `8`, then starts each frame with STREAM (`9`). The host watches TX ready and RX valid, supplies the next byte and drains each reply, including the final byte after HALT.
+
+* `shiftout` takes bits from TX, MSB first. `toggle` generates clock edges. `publish` hands eight samples to RX. Each direction has one buffered byte in addition to the working registers.
+* The mode 0 example clocks at **500 kHz within a byte**. SCK can stay low between bytes while the host catches up. The target must tolerate pauses under chip select.
+* A consumed RX byte refreshes the streaming watchdog. Without service the engine releases its pins after 100 ms. Legacy RUN keeps its fixed budget. There is one loop counter.
+* Firmware is volatile. Open-drain buses need external pull-ups. [Lab notes](PERIPHERALS.md) cover signal levels, the sensor fixture and the dedicated-bus restriction for the SPI peripheral.
+
+## Verification at 12 MHz
+
+| Check | Verified V2 result |
+| --- | --- |
+| Extracted timing at 83.33 ns | Worst setup **0.000 ns** with latch borrowing, worst hold **+0.136 ns**. No positive setup margin demonstrated. |
+| Electrical limits | Zero slew, capacitance or fanout violations in fast, typical and slow corners |
+| Physical layout | Zero routing errors, antenna violations, critical disconnections, Magic DRC errors or LVS mismatches |
+| Tiny Tapeout | 10/10 prechecks, three empty KLayout DRC reports, gate-level reset and reload passed |
+| Functional routed simulation | SPI streaming, readback, sensor and pixel demos, address coverage and cycle-by-cycle I²C comparison passed without delay annotation |
+
+[Source and artifact hashes](results/v2.md) · [Test methodology](VERIFICATION_PLAN.md) · [Formal checks](STREAMING.md#formal-checks) · [Build history](BUILD_HISTORY.md)
+
+## Build and inspect
+
+The [Tiny Tapeout project](info.yaml) is at the repository root with [synthesis sources](src/), [cocotb smoke test](test/), and [datasheet](docs/info.md). Edit [rtl/](rtl/) first. The [workflow](.github/workflows/edgeweave-ihp.yml) checks the generated files against the pinned IHP template before building the layout.
+
+```sh
+git clone https://github.com/TinyTapeout/ttihp-verilog-template ../ew-template
+git -C ../ew-template checkout 3b87b05b738e62103995470f655c4d218d6407fb
+python asic/sync.py ../ew-template
+```
+
+Edit the datasheet directly. Use `--write` to regenerate the other eight template files after changes. Run `python verify.py` for the broader RTL regression and `python prove.py --mutation` with Yosys for control proofs and a negative control.
+
+## License and tools
+
+[Apache-2.0](LICENSE). AI assistance was used for RTL, the assembler, firmware, testbenches, verification scripts, physical-design diagnostics and documentation. The [Jane Street competition write-up](COMPETITION.md) explains the design choices, failures and limits of the evidence.

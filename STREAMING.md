@@ -1,13 +1,9 @@
-# Streaming candidate • decision on 4 January 2027
+# EdgeWeave V2 streaming
 
-This branch changes the hardware. Use [the Build 15 demo branch](https://github.com/shiventaparia/EdgeWeave/tree/demo/build15-peripherals)
-for existing silicon files. Keep [Build 15 at 79fbef5](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782)
-as the submission choice unless the candidate passes all seven layout jobs
-by **4 January 2027, 23:59 India time**. Require nonnegative setup and hold at
-12 MHz, zero electrical, routing, DRC, antenna and LVS errors, all prechecks,
-gate smoke and the routed SPI tests on the same revision. Keep the resulting
-artifacts and their commit ID together. A passing RTL test alone cannot
-promote this branch. No submission is automatic.
+[All seven jobs passed](https://github.com/shiventaparia/EdgeWeave/actions/runs/52092627488)
+on `74e3994`. V2 is the submission design. [Build 15](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782)
+is the archived fallback and lacks the streaming interface. The [verification record](results/v2.md)
+identifies the V2 layout, netlist and precheck reports.
 
 ## Reproduce the 16-byte challenge
 
@@ -92,3 +88,9 @@ To audit, extract the stage 32 DEF from GDS_logs, then run
 `python asic/remap_store.py path/to/tt_um_edgeweave.def --check`.
 The seed list is printed in CSV column order after the word `seed`.
 Recompute after RTL, toolchain or synthesis changes.
+
+Grouping the nine cells fixed fanout. The [next run](https://github.com/shiventaparia/EdgeWeave/actions/runs/52073616844)
+failed the stricter audit with one Metal2 antenna violation on bank 14,
+lane 2. Moving the input mux seed 8 µm changed the route. The
+[verified V2 layout](results/v2.md) passed both checks with the original
+fanout limit of eight.
