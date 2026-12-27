@@ -22,7 +22,10 @@ def locations():
             # Leave the address and enable drivers in row 16 undisturbed.
             r = 16 if lane % 6 in (0, 4, 5) else 10
             place(name + ".feedback_i", x, bottom+r*3.78)
-            place(name + ".load_i", x, bottom + 18*3.78)
+            # Offset the bank 14 lane 2 input mux by half a lane so its
+            # A1 connection can use a different M2 access track (52073616844).
+            dx = 8 if (bank, lane) == (14, 2) else 0
+            place(name + ".load_i", x + dx, bottom + 18*3.78)
             place(name + ".data_i", x, bottom + 19*3.78)
             for group in range(4):
                 place(f"{name}.groups[{group}].pick_i", x, bottom + (group*10+4)*3.78)
