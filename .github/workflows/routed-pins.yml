@@ -78,4 +78,6 @@ jobs:
           python3 verify.py --demo --netlist design.v
           python3 stream.py --netlist design.v
           python3 peripherals.py --netlist design.v
-          echo "Passed 22,218 I2C cycles, streaming, readback and peripheral tests." >> "$GITHUB_STEP_SUMMARY"
+          python3 verify.py --onewire --netlist design.v
+          python3 verify.py --parallel --netlist design.v
+          echo "Passed 22,218 I2C cycles, streaming, readback, peripherals, 1-Wire and UART/SPI." >> "$GITHUB_STEP_SUMMARY"

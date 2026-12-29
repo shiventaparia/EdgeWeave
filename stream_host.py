@@ -30,7 +30,7 @@ def load_verified(io, words, od=0):
     """Check every load handshake, then compare all three bytes of each word."""
     words = list(words)
     # Validate the entire image and mask before issuing even BEGIN.
-    frame = load_commands(words, od).split()
+    frame = (int(n, 16) for n in load_commands(words, od).split())
     _require_idle(io)
 
     def send(nibble, phase):
@@ -40,15 +40,15 @@ def load_verified(io, words, od=0):
             raise IOError(f"{phase}: status {flags & STATUS_MASK}, busy {bool(flags & BUSY)}")
 
     # BEGIN clears sticky status from the previous run. LOAD_OD alone does not.
-    send(0, "BEGIN")
-    if od is not None:
-        for n in frame[:3]:
-            send(int(n, 16), "LOAD_OD")
-    for i, word in enumerate(words):
-        send(1, f"APPEND word {i}")
-        for n in f"{word:06x}":
-            send(int(n, 16), f"payload word {i}")
-    send(2, "COMMIT")
+    mask = [next(frame) for _ in range(3)] if od is not None else []
+    send(next(frame), "BEGIN")
+    for nibble in mask:
+        send(nibble, "LOAD_OD")
+    for i in range(len(words)):
+        send(next(frame), f"APPEND word {i}")
+        for _ in range(6):
+            send(next(frame), f"payload word {i}")
+    send(next(frame), "COMMIT")
     for i, expected in enumerate(words):
         actual = 0
         for j in range(3):

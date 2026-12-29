@@ -96,10 +96,10 @@ ys = [14+174*b+i*D("3.78") for b in range(4) for i in (0,2,6,8,9,10,12,16,26,28,
 # Prefer the frozen V2 site only for equal-cost moves. The graph and
 # occupancy still decide eligibility, cost, and the improvement threshold.
 with Path(__file__).with_name("control_placement.csv").open(newline="") as stream:
+    # These six row ties changed order when moving off binary floats.
+    row_ties = {"_5112_", "_5114_", "_5503_", "_5531_", "_5726_", "_5749_"}
     prior = {r["instance"]: (xs[int(r["column"])], ys[int(r["row"])])
-             for r in csv.DictReader(stream)
-             # These six row ties changed order when moving off binary floats.
-             if r["instance"] in {"_5112_", "_5114_", "_5503_", "_5531_", "_5726_", "_5749_"}}
+             for r in csv.DictReader(stream) if r["instance"] in row_ties}
 
 
 def search(allowed, limit=20):
@@ -162,7 +162,7 @@ if "--check" in sys.argv:
     assert expected == json.loads(config.read_text())["MANUAL_GLOBAL_PLACEMENTS"]
     if early:
         regenerated = {n:tuple(c["location"]) for n,c in fixed.items()} | plan
-        reference = {n:tuple(map(D, map(str,c["location"]))) for n,c in expected.items()}
+        reference = {n:tuple(D(str(t)) for t in c["location"]) for n,c in expected.items()}
         changes = {n for n in regenerated.keys() | reference.keys()
                    if regenerated.get(n) != reference.get(n)}
         assert not changes, ("placement drift", len(changes), sorted(changes)[:12])

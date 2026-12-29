@@ -79,6 +79,11 @@ def evaluate(metrics, corners):
 
     for key in PHYSICAL:
         check(key)
+    # Keep the aggregate checks from the electrical audit too. A corrupt
+    # summary must not hide behind otherwise valid per-corner reports.
+    for mode in ("setup", "hold"):
+        check(f"timing__{mode}__ws", nonnegative=True)
+        check(f"timing__{mode}__tns")
     if set(corners) != set(CORNERS):
         errors.append("Missing or unexpected extracted corners")
     for corner in CORNERS:

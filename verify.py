@@ -84,7 +84,7 @@ def mutation_test(directory, reference, report):
     def clock(rows):
         return "".join(row[-2] for row in rows[first-5:first+6])
 
-    if clock(expected) != "00000111111" or clock(observed) != "00000011111":
+    if first != 3719 or clock(expected) != "00000111111" or clock(observed) != "00000011111":
         raise ValueError(f"unexpected mutation at cycle {first}: {observed[first]}")
     if report:
         from trace_view import render

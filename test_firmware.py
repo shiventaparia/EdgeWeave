@@ -25,6 +25,11 @@ class FirmwareTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             spi(0, 4)
 
+    def test_rom_overflow_guard(self):
+        with TemporaryDirectory() as folder, patch.object(rom, "assemble", return_value=[0] * 256):
+            with self.assertRaisesRegex(ValueError, "ROM overflow"):
+                rom.generate(Path(folder) / "commands.mem")
+
     def test_peripherals(self):
         self.assertEqual([len(assemble(f())) for f in (sensor, pixel, target)], [103, 101, 61])
         self.assertNotEqual(pixel(0), pixel(0xffffff))

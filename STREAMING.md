@@ -51,6 +51,10 @@ first = exchange16(io, range(16))
 second = exchange16(io, reversed(range(16)))
 ```
 
+`load_verified(io, words, od=0)` validates the image and mask before traffic. BEGIN clears sticky status before setting the mask. A busy engine, failed handshake, rejected APPEND, failed COMMIT or mismatched byte stops the transfer. Use `exchange(io, payload, timeout=1.0)` with a program that sends and receives exactly that many bytes. The optional `sleep` callable takes the idle poll interval in seconds. Both exchange helpers default to polling without a sleep.
+
+Keep exclusive control of the adapter. The helper checks busy and status before both TX nibbles. V2 lacks an atomic command and payload transfer. If the engine stops after a check, or a command is interrupted, reset and reload. A STOP nibble inside LOAD_TX is data. Cleanup only attempts STOP for a busy engine outside a partial TX frame and preserves the original exception.
+
 RUN 3 retains the fixed watchdog and rejects opcodes 9–B. STREAM 9 renews
 the budget only when a pending RX byte is consumed during execution.
 With no traffic the watchdog still releases the pins after 100 ms.
@@ -68,6 +72,8 @@ payload and read paths against revision 65bade4. It separately compares
 the v2 ASIC PC against the v2 behavioral controller. It excludes idle
 LOAD_TX, which the induction proof shows is unreachable. The old wrapper
 comparison now accounts for the two formerly reserved output bits.
+
+The proofs use `ADDR_BITS == 8`. The PC can jump past the image before status 5, but never exceeds 256. Executing a masked TOGGLE in STREAM must stop with status 3 and release the lanes. The proof checks TX byte stability and shift transitions. A halt may retain bits or a queued byte, and BEGIN may clear streaming while retaining TX state. Reset or a fresh start clears the valid flag and bit count. After COMMIT the readback cursor is 0–2 until execution sets it to 3. It can remain 3 after HALT.
 
 ## Physical placement
 

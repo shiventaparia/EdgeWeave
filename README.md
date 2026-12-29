@@ -6,7 +6,7 @@
 
 **IHP 130 nm CMOS5L · 8 × 4 tiles · 12 MHz · 256 × 24-bit program store**
 
-[Seven checks passed on V2](https://github.com/shiventaparia/EdgeWeave/actions/runs/52092627488), including the routed netlist and all ten Tiny Tapeout prechecks. Results are from simulation and layout tools. No physical board or silicon measurements are claimed.
+[Seven checks passed on promoted V2](https://github.com/shiventaparia/EdgeWeave/actions/runs/52125143560), including the routed netlist and all ten Tiny Tapeout prechecks. Results are from simulation and layout tools. No physical board or silicon measurements are claimed.
 
 ```mermaid
 flowchart LR
@@ -54,7 +54,7 @@ The fault is deliberate. The two correct implementations, a 242-word reference a
 
 ## Try V2
 
-Run from the repository root with Python 3.10+ and Icarus Verilog (`iverilog` and `vvp`). The Python demo scripts use the standard library.
+Run from the repository root with Python 3.10+ and Icarus Verilog (`iverilog` and `vvp`). The Python demo scripts use the standard library. The examples use `python`. Substitute `python3` on Linux or macOS, or `py -3` on Windows if that selects Python 3.10 or newer. Keep both simulator commands on PATH in the same environment. For IHP cell models use the pinned Icarus 13 build.
 
 ```sh
 python stream.py
@@ -72,6 +72,8 @@ python assemble.py examples/spi_stream16.ew --host 0
 ```
 
 This prints the host nibbles through COMMIT. [The host adapter example](STREAMING.md#host-interface) verifies the image byte by byte with command `8`, then starts each frame with STREAM (`9`). The host watches TX ready and RX valid, supplies the next byte and drains each reply, including the final byte after HALT.
+
+For other lengths, generate a matching image with `python stream.py --emit N` (1–255 bytes). Call `load_verified(io, words, od=0)`, then `exchange(io, payload, timeout=1.0)`. The original `exchange16` checks for exactly 16 bytes. Supply `sleep=time.sleep, poll_interval=0.001` to pace idle polls on slower adapters. [Read the handshake and recovery rules](STREAMING.md#host-interface) before connecting hardware.
 
 * `shiftout` takes bits from TX, MSB first. `toggle` generates clock edges. `publish` hands eight samples to RX. Each direction has one buffered byte in addition to the working registers.
 * The mode 0 example clocks at **500 kHz within a byte**. SCK can stay low between bytes while the host catches up. The target must tolerate pauses under chip select.
@@ -92,7 +94,7 @@ This prints the host nibbles through COMMIT. [The host adapter example](STREAMIN
 
 ## Build and inspect
 
-The [Tiny Tapeout project](info.yaml) is at the repository root with [synthesis sources](src/), [cocotb smoke test](test/), and [datasheet](docs/info.md). Edit [rtl/](rtl/) first. The [workflow](.github/workflows/edgeweave-ihp.yml) checks the generated files against the pinned IHP template before building the layout.
+The [Tiny Tapeout project](info.yaml) is at the repository root with [synthesis sources](src/), [cocotb smoke test](test/), and [datasheet](docs/info.md). [rtl/](rtl/) contains the editable behavioral and conditional IHP source. The generated `src/` selects the IHP implementation for Tiny Tapeout synthesis. Its approximately 1.02 MB `config.json` includes all 11,893 named placements. Keep both trees synchronized and avoid hand-editing generated files. The [workflow](.github/workflows/edgeweave-ihp.yml) checks the generated files against the pinned IHP template before building the layout.
 
 ```sh
 git clone https://github.com/TinyTapeout/ttihp-verilog-template ../ew-template
@@ -101,6 +103,10 @@ python asic/sync.py ../ew-template
 ```
 
 Edit the datasheet directly. Use `--write` to regenerate the other eight template files after changes. Run `python verify.py` for the broader RTL regression and `python prove.py --mutation` with Yosys for control proofs and a negative control.
+
+[Fast checks](.github/workflows/ci.yml) run unit tests, template parity, FPGA elaboration, RTL simulation and formal proofs with a negative control on pushes and pull requests. The [physical workflow](.github/workflows/edgeweave-ihp.yml) runs on hardware and layout inputs pushed to `main` or by manual dispatch. A passing software check provides no new layout evidence.
+
+[Replay instructions](REPLAY.md) · [V3 proposals and hardware evidence plan](docs/v3_roadmap.md)
 
 ## License and tools
 

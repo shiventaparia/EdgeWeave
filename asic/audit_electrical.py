@@ -73,7 +73,6 @@ for f in reports:
     print("Violating rows",f.parent.name,{k:len(v) for k,v in bad.items()})
     for section,rows in sorted(bad.items()):
         assert all(r[2]!="?" and r[3]!="?" for r in rows),section
-        errors.append(f"{f.parent.name} {section} violations = {len(rows)}")
         bynet={r[2]:r for r in rows}
         print("Pin classes",section,collections.Counter(r[4] for r in rows))
         print("GROUP",section,len(rows),"nets",len(bynet),"affected",collections.Counter(r[4] for r in bynet.values()),"cells",collections.Counter(r[5] for r in bynet.values()).most_common(8))

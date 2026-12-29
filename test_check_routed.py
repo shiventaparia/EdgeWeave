@@ -12,6 +12,9 @@ from asic.check_routed import CORNERS, PHYSICAL, SDC, evaluate, read_evidence
 class RoutedTests(unittest.TestCase):
     def setUp(self):
         self.metrics = dict.fromkeys(PHYSICAL, 0)
+        for mode in ("setup", "hold"):
+            self.metrics[f"timing__{mode}__ws"] = 0.01
+            self.metrics[f"timing__{mode}__tns"] = 0
         self.corners = {}
         for name in CORNERS:
             suffix = "__corner:" + name
@@ -51,6 +54,11 @@ class RoutedTests(unittest.TestCase):
                 self.metrics[metric] = 1
                 self.assertIn(metric, self.errors()[0])
                 self.metrics[metric] = 0
+
+    def test_invalid_summary(self):
+        self.metrics["timing__setup__ws"] = float("nan")
+        self.metrics["timing__hold__tns"] = -1
+        self.assertEqual(len(self.errors()), 2)
 
     def test_corner_failures(self):
         for metric, values in (
