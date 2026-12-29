@@ -30,7 +30,7 @@ jobs:
         run: |
           api="repos/$GITHUB_REPOSITORY/actions"
           if [[ -z "$RUN" ]]; then
-            RUN=$(gh api "$api/workflows/edgeweave-ihp.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0].id')
+            RUN=$(gh api "$api/workflows/edgeweave-ihp.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].id')
           fi
           [[ "$RUN" =~ ^[0-9]+$ ]]
           gh api "$api/runs/$RUN" > "$RUNNER_TEMP/run.json"
