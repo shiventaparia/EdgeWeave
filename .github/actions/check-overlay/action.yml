@@ -1,0 +1,36 @@
+name: Check the pinned Tiny Tapeout template and placement constraints
+description: Check the pinned Tiny Tapeout template and placement constraints
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v7
+      with:
+        repository: TinyTapeout/ttihp-verilog-template
+        ref: 3b87b05b738e62103995470f655c4d218d6407fb
+        path: tt-template
+        persist-credentials: false
+    - name: Prepare 8x4 EdgeWeave overlay
+      shell: bash
+      run: |
+        python3 asic/sync.py tt-template
+        sha256sum src/*.v
+        python3 - <<'PY'
+        import json, pathlib
+        cfg = json.loads(pathlib.Path("src/config.json").read_text())
+        assert cfg["MAX_FANOUT_CONSTRAINT"] == 8 and cfg["RUN_POST_GRT_DESIGN_REPAIR"] is True
+        assert cfg["GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH"] == 300
+        assert cfg["CLOCK_PERIOD"] == 83.33 and not cfg["GRT_ALLOW_CONGESTION"]
+        assert cfg["GRT_LAYER_ADJUSTMENTS"] == [0.30, 0.40, 0.30, 0.20]
+        assert cfg["CTS_APPLY_NDR"] == "root_only"
+        seeds = cfg["MANUAL_GLOBAL_PLACEMENTS"]
+        assert len(seeds) == len({tuple(p["location"]) for p in seeds.values()}) == 11893
+        assert sum(n.endswith(".drive_i") for n in seeds) == 768
+        assert sum(n.endswith(".data_i") for n in seeds) == 384
+        assert sum(n.endswith(".feedback_i") for n in seeds) == 384
+        assert "begin : banks" in pathlib.Path("src/edgeweave.v").read_text()
+        for stage in ("PL", "GRT"):
+            assert cfg[stage+"_RESIZER_SETUP_SLACK_MARGIN"] == 0
+            assert cfg[stage+"_RESIZER_HOLD_SLACK_MARGIN"] > 0
+        assert "define EDGEWEAVE_IHP" in pathlib.Path("src/edgeweave.v").read_text()
+        print("12 MHz, IHP store, zero setup repair margin, positive hold margins")
+        PY

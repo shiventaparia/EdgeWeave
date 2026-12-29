@@ -4,6 +4,9 @@ from pathlib import Path
 
 from assemble import assemble
 
+ROOT = Path(__file__).resolve().parent
+
+
 def spi(tx, mode=0):
     """One full-duplex MSB-first byte, 12 cycles per half-period."""
     if not 0 <= tx <= 255 or mode not in range(4):
@@ -111,12 +114,12 @@ def main():
     examples = {"spi_d6": spi(0xd6), "i2c_a4": i2c_address(0x52),
                 "i2c_reg_read": i2c_write_read(0x52, 0x19)}
     for name, source in examples.items():
-        Path(f"examples/{name}.ew").write_text(source, encoding="ascii", newline="\n")
+        (ROOT / f"examples/{name}.ew").write_text(source, encoding="ascii", newline="\n")
     for mode in (1, 2, 3):
         examples[f"spi_{mode}"] = spi(0xd6, mode)
     for name, source in examples.items():
         words = assemble(source)
-        Path(f"sim/{name}.hex").write_text("".join(f"{w:06x}\n" for w in words))
+        (ROOT / f"sim/{name}.hex").write_text("".join(f"{w:06x}\n" for w in words))
         print(name, len(words))
 
 

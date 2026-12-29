@@ -2,7 +2,7 @@
 import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from verify import simulate, write_hex
+
 
 
 def spi_stream(count=16):
@@ -20,6 +20,12 @@ def spi_stream(count=16):
     return "\n".join(seq)+"\n"
 
 
+def replay(directory, netlist=None):
+    from verify import simulate, write_hex
+    n = write_hex(directory / "stream.hex", spi_stream())
+    simulate(directory, "tb_stream", f"-DN={n}", netlist=netlist)
+
+
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--emit",type=int)
@@ -29,6 +35,4 @@ if __name__=="__main__":
         print(spi_stream(opts.emit),end="")
     else:
         with TemporaryDirectory() as d:
-            n=write_hex(Path(d)/"stream.hex",spi_stream())
-            simulate(Path(d),"tb_stream",f"-DN={n}",
-                     netlist=opts.netlist.resolve() if opts.netlist else None)
+            replay(Path(d), opts.netlist.resolve() if opts.netlist else None)

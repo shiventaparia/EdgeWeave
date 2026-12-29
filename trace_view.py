@@ -1,26 +1,39 @@
-"""Offline view of the second I2C transaction, sourced from simulator rows."""
+"""Compare I2C bus levels from two simulator traces in an offline report."""
 import json
 from pathlib import Path
+import re
+
+
+def signals(rows, name):
+    pins = []
+    for line, row in enumerate(rows, 1):
+        if not isinstance(row, str) or not re.fullmatch(
+                r"[01] [0-9a-fA-F] [0-9a-fA-F]{2} [0-9a-fA-F]{2} [01]{2}", row):
+            raise ValueError(f"{name} row {line}: expected busy status oe value SCL/SDA, got {row!r}")
+        pins.append(row[-2:])
+    return ["".join(pair[i] for pair in pins) for i in (0, 1)]
 
 
 def render(path, expected, observed, first):
-    def signals(rows):
-        return ["".join(row.split()[-1][pin] for row in rows) for pin in (0, 1)]
-
-    data = signals(expected) + signals(observed)
-    if any(set(line) - set("01") or len(line) != len(expected) for line in data):
-        raise ValueError("invalid trace")
-    edges = [i for i, (a, b) in enumerate(zip(data[0], data[2])) if a != b]
-    if not edges or edges[0] != first:
-        raise ValueError("first mismatch is not on SCL")
+    if not expected or len(expected) != len(observed):
+        raise ValueError("expected nonempty traces of equal length")
+    data = signals(expected, "expected") + signals(observed, "observed")
+    edges = [i for i in range(len(expected))
+             if data[0][i] != data[2][i] or data[1][i] != data[3][i]]
+    if not edges:
+        raise ValueError("identical SCL and SDA traces")
+    if edges[0] != first:
+        raise ValueError(f"first bus mismatch at cycle {edges[0]}, expected {first}")
+    label = " + ".join(name for j, name in enumerate(("SCL", "SDA"))
+                       if data[j][first] != data[j + 2][first])
     html = PAGE.replace("@DATA@", json.dumps(data)).replace("@EDGES@", json.dumps(edges))
     with Path(path).open("x", encoding="utf-8") as report:
-        report.write(html)
+        report.write(html.replace("@FIRST@", label))
 
 
 PAGE = """<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>EdgeWeave | The missing clock</title>
+<title>EdgeWeave | I2C pin differences</title>
 <style>
 *{box-sizing:border-box}body{background:#0b1620;color:#ecf5fa;font:17px/1.5 system-ui;margin:5vw auto;padding:0 4vw;max-width:1160px}
 small,output{color:#7fe3cf;font:600 14px monospace;letter-spacing:.08em}
@@ -31,8 +44,8 @@ input{width:100%;accent-color:#7fe3cf}svg{display:block;width:100%;min-width:630
 strong{color:#ffbd78}footer{font-size:14px;color:#a6baca;margin-top:20px}
 </style>
 <small>EDGEWEAVE / I2C / RTL SIMULATION</small>
-<h1>Right byte. One clock late.</h1>
-<p>Both programs read <b>0x4C</b> and finish with status 1. In the modified program, one tick moves from the high phase to the low phase. Step through the amber marks to see which clock edges move.</p>
+<h1>First difference on @FIRST@</h1>
+<p>Amber marks show cycles where the two bus captures disagree. Step through the differences to inspect each pin.</p>
 <section>
 <nav><button id="back">Previous difference</button><button id="next">Next difference</button>
 <select id="zoom" aria-label="Visible clocks"><option>21</option><option>151</option><option>501</option><option value="all">Full frame</option></select>
@@ -41,7 +54,7 @@ strong{color:#ffbd78}footer{font-size:14px;color:#a6baca;margin-top:20px}
 <input id="cursor" aria-label="Cycle relative to RUN" type="range" min="0">
 <p id="detail"></p>
 </section>
-<footer>Transaction 2 / no clock stretching / cycle 0 is the RUN acknowledgement. Each step is one clock. At nominal 12 MHz, a tick lasts 83.33 ns. These are simulated pin levels. The design has no internal trace buffer.</footer>
+<footer>Cycle 0 is the RUN acknowledgement. Each step is one clock. At nominal 12 MHz, a tick lasts 83.33 ns. These are simulated pin levels. The design has no internal trace buffer.</footer>
 <script>
 const lines=@DATA@, differences=@EDGES@, n=lines[0].length;
 const el=id=>document.getElementById(id), slider=el("cursor"), svg=document.querySelector("svg");
@@ -63,7 +76,8 @@ function draw(){
  s+='<path stroke="white" stroke-dasharray="4 4" d="M'+x(i+.5)+' 18 V280"/>';
  svg.innerHTML=s+label(145,304,start)+label(875,304,end-1);
  el("where").textContent="CYCLE "+i+" / "+(n-1);
- el("detail").textContent="SCL "+lines[0][i]+" vs "+lines[2][i]+" | SDA "+lines[1][i]+" vs "+lines[3][i]+" | "+differences.length+" clock-level differences in this frame.";
+ const pins=["SCL","SDA"].filter((_,j)=>lines[j][i]!==lines[j+2][i]);
+ el("detail").textContent=(pins.length?"Difference on "+pins.join(" + "):"Pins match")+" | SCL "+lines[0][i]+" vs "+lines[2][i]+" | SDA "+lines[1][i]+" vs "+lines[3][i]+" | "+differences.length+" differing cycles in this frame.";
 }
 function jump(dir){
  const order=dir>0?differences:[...differences].reverse();

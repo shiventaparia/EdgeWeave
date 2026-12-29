@@ -4,7 +4,8 @@ import re
 import sys
 
 old = Path(sys.argv[1]).read_text()
-new = Path("rtl/edgeweave.v").read_text()
+ROOT = Path(__file__).resolve().parents[1]
+new = (ROOT / "rtl/edgeweave.v").read_text()
 def parts(text):
     i = text.index("  genvar bank,")
     j = text.index("  endgenerate", i) + len("  endgenerate")
@@ -51,11 +52,50 @@ for name, text in (("gold", old), ("trial", new)):
     print(block.replace("(* keep *)",""),"\nendmodule")
 # Recover the gold PC cone directly from the streaming FPGA clocked controller.
 # Other sequential writes have no effect on the same-edge PC calculation.
-gold = new.split("  always @(posedge clk) begin")[-1].split("endmodule")[0]
-gold = re.sub(r"`ifndef EDGEWEAVE_IHP.*?`endif","",gold,flags=re.S)
-gold = re.sub(r"`EW_PC\(([^)]+)\)",r"pc<=\1;",gold)
-gold = re.sub(r"\b(?!pc\b)\w+(?:\[[^\]]+\])?\s*<=\s*[^;]+;|halt\([^;]+;","begin end",gold)
-gold = re.sub(r"\bpc\s*<=", "expected =",gold)
+def pc_cone(source):
+    """Accept only the reviewed controller syntax. Never strip across lines."""
+    controller = source.rsplit("  always @(posedge clk) begin", 1)[1].split("endmodule", 1)[0]
+    if not controller.rstrip().endswith("`undef EW_PC"):
+        raise ValueError("missing EW_PC terminator")
+    controller = controller.rstrip().removesuffix("`undef EW_PC")
+    memory = """`ifndef EDGEWEAVE_IHP
+                mem[length[ADDR_BITS-1:0]] <= {shift[19:0],h_data};
+`endif"""
+    if controller.count(memory) != 1:
+        raise ValueError("unrecognized APPEND write in controller")
+    controller = controller.replace(memory, "")
+    registers = set("""h_ack parser parts shift length loading committed od loop_count history
+                      read_part streaming rx_valid tx_valid bits_left tx_byte tx_shift rx_byte
+                      budget wait_left status busy pad_oe pad_out waiting delay_left""".split())
+    write = re.compile(r"\b(\w+)(?:\[[0-9:]+\])?[ \t]*<=[ \t]*([^;\n]+);")
+    macro = re.compile(r"`EW_PC\((0|pc\+1'b1|op\[7:0\])\)")
+    calls = 0
+    result = []
+
+    def discard(match):
+        if match[1] not in registers or "<=" in match[2] or "`EW_PC" in match[2]:
+            raise ValueError(f"unexpected controller assignment: {match[0]}")
+        return "begin end"
+
+    for line in controller.splitlines():
+        code = line.partition("//")[0]
+        if re.search(r"}\s*<=", code) or re.match(r"\s*<=", code):
+            raise ValueError(f"unsupported assignment: {line}")
+        code = write.sub(discard, code)
+        if "<=" in code:
+            raise ValueError(f"unsupported or multi-line assignment: {line}")
+        code, count = macro.subn(r"expected = \1;", code)
+        calls += count
+        code = re.sub(r"\bhalt\([^();]*\);", "begin end", code)
+        if "EW_PC" in code or "halt(" in code or "`" in code:
+            raise ValueError(f"unexpected controller statement: {line}")
+        result.append(code)
+    if calls != 17:
+        raise ValueError(f"expected 17 EW_PC calls, found {calls}")
+    return "\n".join(result)
+
+
+gold = pc_cone(new)
 candidate = new[new.index("  reg [8:0] pc_next;"):new.index("  always @(posedge clk) pc <= pc_d;")]
 print("module proof("+ports+""", input [8:0] fetch, input [23:0] op,budget,
 input [15:0] delay_left,wait_left, input rst_n,request,busy,committed,waiting,loading,

@@ -1,0 +1,32 @@
+name: EdgeWeave fast checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: fast-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rtl:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python -B -m unittest -v
+      - uses: ./.github/actions/check-overlay
+      - uses: ./.github/actions/setup-ihp-sim
+      - name: Elaborate both FPGA host designs
+        run: iverilog -B "$IVL_BASE" -g2012 -tnull -s selftest -s sensor rtl/*.v fpga/selftest.v fpga/sensor.v
+      - name: Run full RTL suite
+        run: python3 -B verify.py
+  formal:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prove
