@@ -1,6 +1,7 @@
 // Load the sensor ID firmware once, then repeat at roughly 10 Hz.
 module sensor(input clk, rst_n, miso, output cs_n, sck, mosi, output [3:0] led);
-  reg [3:0] commands [0:723];
+  localparam [9:0] COMMANDS = 10'd724;  // Must match sensor_rom.py
+  reg [3:0] commands [0:COMMANDS-1];
   initial $readmemh("sensor.mem",commands);
   reg [9:0] ptr;
   reg [3:0] nib;
@@ -27,7 +28,7 @@ module sensor(input clk, rst_n, miso, output cs_n, sck, mosi, output [3:0] led);
          else begin nib<=commands[ptr]; state<=1; end
       1: begin req<=~req; state<=2; end
       2: if(req==ack) begin
-           if(ptr==723) state<=3;
+           if(ptr==COMMANDS-1'b1) state<=3;
            else begin ptr<=ptr+1'b1; state<=0; end
          end
       3: if(!busy) begin good<=data==1; valid<=0; state<=4; end

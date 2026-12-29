@@ -1,4 +1,7 @@
-"""Run the complete RTL regression from a clean checkout (Python 3.10+, Icarus)."""
+"""Run the EdgeWeave regression with Python 3.10+ and Icarus.
+Default: unit tests, store, host, UART, SPI, PS/2, I2C timing and mutation,
+1-Wire, concurrent UART/SPI, streaming, watchdog service, peripheral/pixel
+and FPGA loader simulations. No physical hardware is required."""
 import argparse
 import hashlib
 import os
@@ -30,6 +33,10 @@ def simulate(directory, name, *options, args=(), quiet=False, netlist=None):
     folder = "fpga" if name == "tb_wrapper" else "sim"
     files = [ROOT / folder / f"{name}.v"]
     files.extend([netlist] if netlist else [CORE, WRAPPER])
+    if name == "tb_sensor":
+        from sensor_rom import generate
+        generate(directory / "sensor.mem")
+        files.append(ROOT / "fpga/sensor.v")
     if name == "tb_selftest":
         from fpga.rom import generate
         generate(directory / "commands.mem")
@@ -77,7 +84,7 @@ def mutation_test(directory, reference, report):
     def clock(rows):
         return "".join(row[-2] for row in rows[first-5:first+6])
 
-    if clock(expected) != "00000111111" or clock(observed) != "00000011111":
+    if first != 3719 or clock(expected) != "00000111111" or clock(observed) != "00000011111":
         raise ValueError(f"unexpected mutation at cycle {first}: {observed[first]}")
     if report:
         from trace_view import render
@@ -179,18 +186,30 @@ def verify_parallel(directory, cases=256, vcd=None, netlist=None):
         write_hex(image, source)
 
 
+def verify_v2(directory, netlist=None):
+    from stream import replay as stream
+    from peripherals import replay as peripherals
+    stream(directory, netlist)
+    peripherals(directory, netlist)
+    if netlist is None:
+        # tb_service overrides the bare core watchdog. The routed wrapper
+        # only exposes pins and has the 1,200,000-cycle budget baked in.
+        simulate(directory, "tb_service")
+        simulate(directory, "tb_sensor")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--demo", action="store_true", help="only replay the I2C timing experiment")
+    modes.add_argument("--demo", action="store_true", help="replay I2C timing and mutation, plus any requested netlist checks")
     modes.add_argument("--onewire", action="store_true", help="only run the quick 1-Wire wrapper demo")
     modes.add_argument("--parallel", action="store_true", help="run UART TX alongside a 40-bit SPI transaction")
     parser.add_argument("--all-replies", action="store_true", help="use all 256 replies with --parallel")
     parser.add_argument("--vcd", type=Path, help="write a 1-Wire or parallel demo waveform to a new file")
     parser.add_argument("--sweep", action="store_true", help="assemble every I2C address/index pair")
-    parser.add_argument("--netlist", type=Path, help="compare an additional self-contained wrapper netlist with RTL")
+    parser.add_argument("--netlist", type=Path, help="also check store pins, I2C and selftest against a self-contained wrapper (or use it for the selected parallel/1-Wire demo)")
     parser.add_argument("--report", type=Path, help="write an offline HTML trace viewer to a new file")
-    parser.add_argument("--ihp-cells", type=Path, help="directory containing IHP CMOS5L UDP and cell Verilog")
+    parser.add_argument("--ihp-cells", type=Path, help="also run store, host, bus, reload, stream and peripheral tests with IHP CMOS5L UDP and cell Verilog from this directory")
     args = parser.parse_args()
     if args.all_replies and not args.parallel:
         parser.error("--all-replies requires --parallel")
@@ -241,6 +260,7 @@ def main():
                 "\n" + source.replace("module edgeweave #", "module edgeweave_ref #") +
                 "\n`define EDGEWEAVE_IHP\n" + source + "\n" + WRAPPER.read_text(),
                 encoding="utf-8")
+            verify_v2(directory, args.netlist)
             for bench in ("tb_store", "tb_capacity", "tb", "tb_buses", "tb_reload"):
                 simulate(directory, bench, netlist=args.netlist)
         if args.netlist:
@@ -260,6 +280,7 @@ def main():
             return
         for name in ("tb_selftest", "tb_store_pins", "tb", "tb_capacity", "tb_buses", "tb_i2c_transfer", "tb_reload"):
             simulate(directory, name)
+        verify_v2(directory)
         verify_onewire(directory, cases=256)
         verify_parallel(directory)
         compare_i2c(directory, args.report)

@@ -1,19 +1,14 @@
 name: EdgeWeave IHP layout and checks
 on:
   push:
-    branches: [main, experiment/streaming-v2]
+    branches: [main]
     paths:
       - 'rtl/**'
-      - 'asic/**'
       - 'src/**'
-      - 'test/**'
-      - 'sim/**'
-      - 'examples/**'
-      - '*.py'
-      - 'docs/info.md'
       - 'info.yaml'
-      - 'RTL_CHECKPOINT.md'
-      - '.github/workflows/edgeweave-ihp.yml'
+      - 'asic/placement.py'
+      - 'asic/control_placement.csv'
+      - 'asic/prepare_template.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,68 +17,19 @@ concurrency:
   cancel-in-progress: true
 jobs:
   gds:
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/streaming-v2')
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: TinyTapeout/ttihp-verilog-template
-          ref: 3b87b05b738e62103995470f655c4d218d6407fb
-          path: tt-template
-          persist-credentials: false
-      - name: Prepare 8x4 EdgeWeave overlay
+      - uses: ./.github/actions/check-overlay
+      - uses: ./.github/actions/setup-ihp-sim
+      - name: Exercise the prepared synthesis files before layout
         run: |
-          python3 asic/sync.py tt-template
-          sha256sum src/*.v
-          python3 - <<'PY'
-          import json, pathlib
-          cfg = json.loads(pathlib.Path("src/config.json").read_text())
-          assert cfg["MAX_FANOUT_CONSTRAINT"] == 8 and cfg["RUN_POST_GRT_DESIGN_REPAIR"] is True
-          assert cfg["GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH"] == 300
-          assert cfg["CLOCK_PERIOD"] == 83.33 and not cfg["GRT_ALLOW_CONGESTION"]
-          assert cfg["GRT_LAYER_ADJUSTMENTS"] == [0.30, 0.40, 0.30, 0.20]
-          assert cfg["CTS_APPLY_NDR"] == "root_only"
-          seeds = cfg["MANUAL_GLOBAL_PLACEMENTS"]
-          assert len(seeds) == len({tuple(p["location"]) for p in seeds.values()}) == 11893
-          assert sum(n.endswith(".drive_i") for n in seeds) == 768
-          assert sum(n.endswith(".data_i") for n in seeds) == 384
-          assert sum(n.endswith(".feedback_i") for n in seeds) == 384
-          assert "begin : banks" in pathlib.Path("src/edgeweave.v").read_text()
-          for stage in ("PL", "GRT"):
-              assert cfg[stage+"_RESIZER_SETUP_SLACK_MARGIN"] == 0
-              assert cfg[stage+"_RESIZER_HOLD_SLACK_MARGIN"] > 0
-          assert "define EDGEWEAVE_IHP" in pathlib.Path("src/edgeweave.v").read_text()
-          print("12 MHz, IHP store, zero setup repair margin, positive hold margins")
-          PY
-      - name: Check prepared IHP wrapper against reference before layout
-        run: |
-          cd "$RUNNER_TEMP"
-          curl --retry 3 -fsSL https://github.com/TinyTapeout/iverilog/releases/download/v13.0/iverilog_13.0-1_amd64.deb -o "$RUNNER_TEMP/iv.deb"
-          dpkg-deb -x "$RUNNER_TEMP/iv.deb" "$RUNNER_TEMP/iv"
-          export PATH="$RUNNER_TEMP/iv/usr/bin:$PATH"
-          base=$(dirname "$(find "$RUNNER_TEMP/iv" -name ivl -type f -print -quit)")
-          test -x "$base/ivl"
-          export IVL_BASE="$base"
-          for kind in udp stdcell; do
-            curl --retry 3 -fsSL "https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/e73adb4045731ddec21634146d536380057f6a26/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog/sg13cmos5l_$kind.v" -o "$kind.v"
-          done
-          sha256sum -c <<'SUMS'
-          5491a3edf7468792b5222e7abe057e0583a407c01b2086d4fd44a55b6cf88055  udp.v
-          485945f1b167daa68354548f46c95bdbff7d931516fc5b4edd47f2e2cd555735  stdcell.v
-          SUMS
-          cd "$GITHUB_WORKSPACE"
-          printf '\x60define FUNCTIONAL\n\x60define SIM\n' > "$RUNNER_TEMP/design.v"
-          for src in "$RUNNER_TEMP/udp.v" "$RUNNER_TEMP/stdcell.v" src/edgeweave.v src/tt_um_edgeweave.v; do
-            cat "$src" >> "$RUNNER_TEMP/design.v"
-            echo >> "$RUNNER_TEMP/design.v"
-          done
-          python3 verify.py --demo --netlist "$RUNNER_TEMP/design.v"
-          python3 stream.py --netlist "$RUNNER_TEMP/design.v"
-          python3 peripherals.py --netlist "$RUNNER_TEMP/design.v"
+          cat "$RUNNER_TEMP/cells.v" src/edgeweave.v src/tt_um_edgeweave.v > "$RUNNER_TEMP/design.v"
+          python3 verify.py --onewire --netlist "$RUNNER_TEMP/design.v"
       - name: Journal physical stages until the action returns
         run: |
           python3 asic/capture_stages.py --watch </dev/null >"$RUNNER_TEMP/journal.log" 2>&1 &
@@ -121,7 +67,7 @@ jobs:
           fi
   precheck:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/streaming-v2')
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 180
     steps:
@@ -130,27 +76,18 @@ jobs:
           tools-ref: a329b99ef7e38e8c7953c06e2a02fb94bf67dbdd
   gl_test:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/streaming-v2')
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: TinyTapeout/ttihp-verilog-template
-          ref: 3b87b05b738e62103995470f655c4d218d6407fb
-          path: tt-template
-          persist-credentials: false
-      - name: Prepare 8x4 EdgeWeave overlay
-        run: |
-          python3 asic/sync.py tt-template
-          sha256sum src/*.v
+      - uses: ./.github/actions/check-overlay
       - uses: TinyTapeout/tt-gds-action/gl_test@cb8b42247b1281559588339aa31dc0229e10a273 # ttihp27a
   electrical:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/streaming-v2')
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     steps:
@@ -163,10 +100,11 @@ jobs:
           path: comparison
       - name: Audit extracted timing and electrical loads
         run: |
+          python3 asic/check_routed.py comparison/runs/wokwi
           python3 asic/audit_electrical.py comparison/runs/wokwi
   routed_pins:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/streaming-v2')
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
@@ -177,128 +115,34 @@ jobs:
         with:
           name: tt_submission
           path: layout
+      - uses: ./.github/actions/setup-ihp-sim
       - name: Check routed netlist against its matching source
         run: |
-          cd "$RUNNER_TEMP"
-          curl --retry 3 -fsSL https://github.com/TinyTapeout/iverilog/releases/download/v13.0/iverilog_13.0-1_amd64.deb -o "$RUNNER_TEMP/iv.deb"
-          dpkg-deb -x "$RUNNER_TEMP/iv.deb" "$RUNNER_TEMP/iv"
-          export PATH="$RUNNER_TEMP/iv/usr/bin:$PATH"
-          base=$(dirname "$(find "$RUNNER_TEMP/iv" -name ivl -type f -print -quit)")
-          test -x "$base/ivl"
-          export IVL_BASE="$base"
-          for kind in udp stdcell; do
-            curl --retry 3 -fsSL "https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/e73adb4045731ddec21634146d536380057f6a26/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog/sg13cmos5l_$kind.v" -o "$kind.v"
-          done
-          sha256sum -c <<'SUMS'
-          5491a3edf7468792b5222e7abe057e0583a407c01b2086d4fd44a55b6cf88055  udp.v
-          485945f1b167daa68354548f46c95bdbff7d931516fc5b4edd47f2e2cd555735  stdcell.v
-          SUMS
-          cd "$GITHUB_WORKSPACE"
           test "$(jq -r .commit layout/tt_submission/commit_id.json)" = "$GITHUB_SHA"
           test "$(jq -r .workflow_url layout/tt_submission/commit_id.json)" = "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           sha256sum layout/tt_submission/tt_um_edgeweave.{gds,v}
-          printf '\x60define FUNCTIONAL\n\x60define SIM\n' > "$RUNNER_TEMP/design.v"
-          for src in "$RUNNER_TEMP/udp.v" "$RUNNER_TEMP/stdcell.v" layout/tt_submission/tt_um_edgeweave.v; do
-            cat "$src" >> "$RUNNER_TEMP/design.v"
-            echo >> "$RUNNER_TEMP/design.v"
-          done
+          cat "$RUNNER_TEMP/cells.v" layout/tt_submission/tt_um_edgeweave.v > "$RUNNER_TEMP/design.v"
           python3 verify.py --demo --netlist "$RUNNER_TEMP/design.v"
           python3 stream.py --netlist "$RUNNER_TEMP/design.v"
           python3 peripherals.py --netlist "$RUNNER_TEMP/design.v"
   regression:
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/streaming-v2')
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: TinyTapeout/ttihp-verilog-template
-          ref: 3b87b05b738e62103995470f655c4d218d6407fb
-          path: tt-template
-          persist-credentials: false
-      - name: Prepare 8x4 EdgeWeave overlay
+      - uses: ./.github/actions/check-overlay
+      - uses: ./.github/actions/setup-ihp-sim
+      - name: Test RTL and functional IHP cells
         run: |
-          python3 asic/sync.py tt-template
-          sha256sum src/*.v
-          python3 - <<'PY'
-          import json, pathlib
-          cfg = json.loads(pathlib.Path("src/config.json").read_text())
-          assert cfg["MAX_FANOUT_CONSTRAINT"] == 8 and cfg["RUN_POST_GRT_DESIGN_REPAIR"] is True
-          assert cfg["GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH"] == 300
-          assert cfg["CLOCK_PERIOD"] == 83.33 and not cfg["GRT_ALLOW_CONGESTION"]
-          assert cfg["GRT_LAYER_ADJUSTMENTS"] == [0.30, 0.40, 0.30, 0.20]
-          assert cfg["CTS_APPLY_NDR"] == "root_only"
-          seeds = cfg["MANUAL_GLOBAL_PLACEMENTS"]
-          assert len(seeds) == len({tuple(p["location"]) for p in seeds.values()}) == 11893
-          assert sum(n.endswith(".drive_i") for n in seeds) == 768
-          assert sum(n.endswith(".data_i") for n in seeds) == 384
-          assert sum(n.endswith(".feedback_i") for n in seeds) == 384
-          assert "begin : banks" in pathlib.Path("src/edgeweave.v").read_text()
-          for stage in ("PL", "GRT"):
-              assert cfg[stage+"_RESIZER_SETUP_SLACK_MARGIN"] == 0
-              assert cfg[stage+"_RESIZER_HOLD_SLACK_MARGIN"] > 0
-          assert "define EDGEWEAVE_IHP" in pathlib.Path("src/edgeweave.v").read_text()
-          print("12 MHz, IHP store, zero setup repair margin, positive hold margins")
-          PY
-      - name: Check prepared IHP wrapper against reference before layout
-        run: |
-          cd "$RUNNER_TEMP"
-          curl --retry 3 -fsSL https://github.com/TinyTapeout/iverilog/releases/download/v13.0/iverilog_13.0-1_amd64.deb -o "$RUNNER_TEMP/iv.deb"
-          dpkg-deb -x "$RUNNER_TEMP/iv.deb" "$RUNNER_TEMP/iv"
-          export PATH="$RUNNER_TEMP/iv/usr/bin:$PATH"
-          base=$(dirname "$(find "$RUNNER_TEMP/iv" -name ivl -type f -print -quit)")
-          test -x "$base/ivl"
-          export IVL_BASE="$base"
-          for kind in udp stdcell; do
-            curl --retry 3 -fsSL "https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/e73adb4045731ddec21634146d536380057f6a26/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog/sg13cmos5l_$kind.v" -o "$kind.v"
-          done
-          sha256sum -c <<'SUMS'
-          5491a3edf7468792b5222e7abe057e0583a407c01b2086d4fd44a55b6cf88055  udp.v
-          485945f1b167daa68354548f46c95bdbff7d931516fc5b4edd47f2e2cd555735  stdcell.v
-          SUMS
-          cd "$GITHUB_WORKSPACE"
-          printf '\x60define FUNCTIONAL\n\x60define SIM\n' > "$RUNNER_TEMP/design.v"
-          for src in "$RUNNER_TEMP/udp.v" "$RUNNER_TEMP/stdcell.v" src/edgeweave.v src/tt_um_edgeweave.v; do
-            cat "$src" >> "$RUNNER_TEMP/design.v"
-            echo >> "$RUNNER_TEMP/design.v"
-          done
-          cp "$RUNNER_TEMP/udp.v" "$RUNNER_TEMP/sg13cmos5l_udp.v"
-          cp "$RUNNER_TEMP/stdcell.v" "$RUNNER_TEMP/sg13cmos5l_stdcell.v"
-          iverilog -B "$base" -g2012 -s tb_service -o "$RUNNER_TEMP/service.vvp" rtl/edgeweave.v sim/tb_service.v
-          vvp -M "$base" "$RUNNER_TEMP/service.vvp"
           python3 verify.py --ihp-cells "$RUNNER_TEMP"
           python3 stream.py --emit 16 | diff -u examples/spi_stream16.ew -
           python3 verify.py --parallel --all-replies
-          python3 verify.py --demo --netlist "$RUNNER_TEMP/design.v"
-          python3 stream.py --netlist "$RUNNER_TEMP/design.v"
-          python3 peripherals.py --netlist "$RUNNER_TEMP/design.v"
-      - uses: actions/checkout@v7
-        with:
-          ref: 65bade4c2d44f172ef5e872c829d83af14af1af5
-          path: original
-          persist-credentials: false
-      - name: Check pad interface, memory equivalence and streaming control
-        run: |
-          # v2 uses the two formerly reserved outputs. Keep all legacy pins.
-          python3 - <<'PY'
-          from pathlib import Path
-          def legacy(path):
-              body = Path(path).read_text().split('module tt_um_edgeweave',1)[1]
-              return ''.join(line.split('//')[0].strip() for line in body.splitlines())
-          v2 = legacy('rtl/tt_um_edgeweave.v')
-          assert 'samples[9:8]' in v2
-          v1 = v2.replace('wire [9:0] samples;', 'wire [7:0] samples;').replace('samples[9:8]',"2'b00")
-          assert v1 == legacy('original/rtl/tt_um_edgeweave.v')
-          PY
-          python3 asic/store_miter.py original/rtl/edgeweave.v > "$RUNNER_TEMP/proof.v"
-          pip install yowasp-yosys==0.72.0.0.post1310
-          YOSYS=yowasp-yosys python3 prove.py
-          yowasp-yosys -p "read_verilog -sv $RUNNER_TEMP/proof.v; prep -top proof -flatten; check -assert; sat -verify -prove mismatch 0" > "$RUNNER_TEMP/proof.log" || { tail -30 "$RUNNER_TEMP/proof.log"; exit 1; }
-          tail -16 "$RUNNER_TEMP/proof.log"
+      - uses: ./.github/actions/prove
   precheck_report:
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
     needs: precheck
     runs-on: ubuntu-26.04
     timeout-minutes: 5

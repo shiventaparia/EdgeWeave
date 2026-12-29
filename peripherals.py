@@ -1,9 +1,8 @@
-"""Build 15 firmware and pin tests. All timings assume 12 MHz."""
+"""Peripheral firmware and pin tests. All timings assume 12 MHz."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import argparse
 from assemble import assemble
-from verify import simulate, write_hex
 from bus_examples import spi
 
 
@@ -34,21 +33,24 @@ def sensor():
     return '\n'.join(a[:-5]+b[2:])+'\n'
 
 
+def replay(directory, netlist=None, grb=0x108004):
+    from verify import simulate, write_hex
+    options = []
+    for name, code in (("sensor", sensor()), ("target", target()), ("pixel", pixel(grb))):
+        n = write_hex(directory / (name + ".hex"), code)
+        print(name, n, "words")
+        options.append(f"-D{name.upper()}={n}")
+    simulate(directory, "tb_peripherals", *options, f"-DGRB=24'h{grb:06x}", netlist=netlist)
+
+
 if __name__=='__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--netlist',type=Path)
     parser.add_argument('--emit',choices=['sensor','target','pixel'])
     parser.add_argument('--grb',type=lambda s:int(s,0),default=0x108004)
     args=parser.parse_args()
-    programs=dict(sensor=sensor(),target=target(),pixel=pixel(args.grb))
     if args.emit:
-        print(programs[args.emit],end='')
+        print(dict(sensor=sensor, target=target, pixel=lambda: pixel(args.grb))[args.emit](), end="")
     else:
         with TemporaryDirectory() as tmp:
-            options=[]
-            for name,code in programs.items():
-                n=write_hex(Path(tmp)/(name+'.hex'),code)
-                print(name,n,'words')
-                options.append(f'-D{name.upper()}={n}')
-            simulate(Path(tmp),'tb_peripherals',*options,f"-DGRB=24'h{args.grb:06x}",
-                     netlist=args.netlist.resolve() if args.netlist else None)
+            replay(Path(tmp), args.netlist.resolve() if args.netlist else None, args.grb)

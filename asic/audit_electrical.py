@@ -5,14 +5,17 @@ from pathlib import Path
 import re
 import sys
 
+from check_routed import evaluate, read_directory, step_number
+
 root = Path(sys.argv[1])
-sta = next(root.glob("*-openroad-stapostpnr"))
+steps = sorted(root.glob("[0-9]*-*"), key=step_number)
+sta, = [p for p in steps if p.name.endswith("-openroad-stapostpnr")]
 cfg = json.loads((sta/"config.json").read_text())
 for k in sorted(cfg):
     if re.search("MAX_(FANOUT|TRANSITION|CAP)|REPAIR|DONT_TOUCH|RESIZER|SDC_FILE|ANTENNA|DIODE|CLOCK_PERIOD", k):
         print(k, str(cfg[k])[:100])
 print((sta/"summary.rpt").read_text())
-path = sorted(root.glob("[0-9]*-*/*.def"))[-1]
+path = next(f for p in reversed(steps) for f in sorted(p.glob("*.def")))
 data = path.read_text().replace(chr(92),"")
 print("Using",path)
 cells = dict(re.findall(r"^\s*- (\S+) (\S+)", data.split("COMPONENTS ")[1].split("END COMPONENTS")[0],re.M))
@@ -36,28 +39,18 @@ for net in data.split("\nNETS ")[-1].split("END NETS")[0].split("\n    - ")[1:]:
         if any(match in s for s in group):
             classes[name]=label
             break
-for pin in ["fanout229/X","fanout241/X","core.banks[0].lanes[0].data_i/Q"]:
-    if pin not in pin_net: continue
-    pins=nodes[pin_net[pin]]
-    print("LOADS",pin,collections.Counter(re.sub(r'\d+','#',x) for x in pins))
 print("DEF",len(cells),len(nodes),len(drivers))
 reports=sorted(sta.rglob("checks.rpt"))
-assert len(reports)==3
-metrics=json.loads(sorted(root.glob("[0-9]*-*/state_out.json"))[-1].read_text())["metrics"]
+metrics, corners = read_directory(root)
+errors = evaluate(metrics, corners)
 for k,v in sorted(metrics.items()):
     if re.match(r"timing__(setup|hold)__(ws|tns|vio__count)|unconstrained|antenna|route__antenna|design__lvs_error|magic__drc|route__drc_errors|design__critical_disconnected",k):
         print("final",k,v)
-for path in sorted(root.glob("*-openroad-checkantennas*/reports/antenna_summary.rpt"))[-1:]:
-    print(path,path.read_text()[:1800])
-errors = []
-for metric in ("antenna__violating__nets", "antenna__violating__pins",
-               "design__critical_disconnected_pin__count", "design__lvs_error__count",
-               "magic__drc_error__count", "route__antenna_violation__count", "route__drc_errors"):
-    if metrics[metric] != 0:
-        errors.append(f"{metric} = {metrics[metric]}")
-for metric in ("timing__setup__ws", "timing__hold__ws"):
-    if not float(metrics[metric]) >= 0:
-        errors.append(f"{metric} = {metrics[metric]}")
+for step in reversed(steps):
+    path = step / "reports/antenna_summary.rpt"
+    if "-openroad-checkantennas" in step.name and path.exists():
+        print(path, path.read_text()[:1800])
+        break
 for f in reports:
     print("CORNER",f.parent.name)
     for s in (f.parent/"resolved.sdc").read_text().splitlines():
@@ -80,7 +73,6 @@ for f in reports:
     print("Violating rows",f.parent.name,{k:len(v) for k,v in bad.items()})
     for section,rows in sorted(bad.items()):
         assert all(r[2]!="?" and r[3]!="?" for r in rows),section
-        errors.append(f"{f.parent.name} {section} violations = {len(rows)}")
         bynet={r[2]:r for r in rows}
         print("Pin classes",section,collections.Counter(r[4] for r in rows))
         print("GROUP",section,len(rows),"nets",len(bynet),"affected",collections.Counter(r[4] for r in bynet.values()),"cells",collections.Counter(r[5] for r in bynet.values()).most_common(8))

@@ -1,8 +1,6 @@
 name: EdgeWeave pin regression
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/routed-pins.yml']
+  workflow_dispatch:
   workflow_run:
     workflows: ['EdgeWeave IHP layout and checks']
     branches: [main]
@@ -16,7 +14,7 @@ jobs:
     if: >-
       github.repository == 'shiventaparia/EdgeWeave' &&
       github.event.repository.visibility == 'public' &&
-      (github.event_name == 'push' ||
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.head_branch == 'main' &&
       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
@@ -53,28 +51,20 @@ jobs:
           path: layout
           run-id: ${{ steps.source.outputs.run }}
           github-token: ${{ github.token }}
-      - name: Prepare simulator and pinned IHP cell models
-        run: |
-          curl -fsSL https://github.com/TinyTapeout/iverilog/releases/download/v13.0/iverilog_13.0-1_amd64.deb -o "$RUNNER_TEMP/iv.deb"
-          dpkg-deb -x "$RUNNER_TEMP/iv.deb" "$RUNNER_TEMP/iv"
-          echo "$RUNNER_TEMP/iv/usr/bin" >> "$GITHUB_PATH"
-          base=$(dirname "$(find "$RUNNER_TEMP/iv" -name ivl -type f -print -quit)")
-          test -x "$base/ivl"
-          echo "IVL_BASE=$base" >> "$GITHUB_ENV"
-          for kind in udp stdcell; do
-            curl -fsSL "https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/e73adb4045731ddec21634146d536380057f6a26/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog/sg13cmos5l_$kind.v" -o "$kind.v"
-          done
-          sha256sum -c <<'SUMS'
-          5491a3edf7468792b5222e7abe057e0583a407c01b2086d4fd44a55b6cf88055  udp.v
-          485945f1b167daa68354548f46c95bdbff7d931516fc5b4edd47f2e2cd555735  stdcell.v
-          SUMS
-      - name: Compare I2C traces and run UART, SPI and fault recovery
+      # The verified main layout may predate the shared action. Use the
+      # workflow revision for tools and the original revision for the tests.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: replay-tools
+          sparse-checkout: .github/actions/setup-ihp-sim
+          persist-credentials: false
+      - uses: ./replay-tools/.github/actions/setup-ihp-sim
+      - name: Replay I2C, SPI streaming and peripheral tests
         env:
           SOURCE_RUN: ${{ steps.source.outputs.run }}
         run: |
-          printf '\x60define FUNCTIONAL\n\x60define SIM\n' > design.v
-          cat udp.v stdcell.v >> design.v
-          echo >> design.v
+          cp "$RUNNER_TEMP/cells.v" design.v
           pkg=layout/tt_submission
           test "$(jq -r .PDK "$pkg/pdk.json")" = ihp-sg13cmos5l
           test "$(jq -r .commit "$pkg/commit_id.json")" = "$(git rev-parse HEAD)"
@@ -86,4 +76,8 @@ jobs:
           label="Routed functional netlist from run $SOURCE_RUN"
           echo "### $label at $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
           python3 verify.py --demo --netlist design.v
-          echo "Passed 22,218 I2C cycles and normal, fault and recovery scenarios." >> "$GITHUB_STEP_SUMMARY"
+          python3 stream.py --netlist design.v
+          python3 peripherals.py --netlist design.v
+          python3 verify.py --onewire --netlist design.v
+          python3 verify.py --parallel --netlist design.v
+          echo "Passed 22,218 I2C cycles, streaming, readback, peripherals, 1-Wire and UART/SPI." >> "$GITHUB_STEP_SUMMARY"

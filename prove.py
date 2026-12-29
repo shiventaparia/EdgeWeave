@@ -13,7 +13,14 @@ PROPERTIES = """
     started <= 1;
     if (!started) assume(!rst_n);
     if (started) begin
-      assert(length <= 256);
+      // The fixed nine-bit PC represents the address following word 255.
+      assert(ADDR_BITS == 8);
+      assert(length <= (1 << ADDR_BITS));
+      assert(pc <= (1 << ADDR_BITS));
+      assert(!busy || read_part == 3);
+      assert(!busy || streaming || (!tx_valid && bits_left == 0));
+      // HALT can leave a partial shift. BEGIN clears streaming but can
+      // retain TX validity. Only reset or a new start guarantees fresh state.
       assert(parser != LOAD_TX || (busy && streaming && !tx_valid && parts<=1));
       assert(!rx_valid || streaming);
       assert(parser != LOAD_WORD || (loading && length < 256 && parts <= 5));
@@ -26,10 +33,26 @@ PROPERTIES = """
       if (!$past(rst_n)) begin
         assert(!busy && !committed && !loading && length == 0);
         assert(!h_ack && status == 0 && od == 0);
+        assert(!tx_valid && bits_left == 0 && !streaming && read_part == 0);
       end else begin
         assert(h_ack == $past(req_s));
         if ($past(busy)) begin
           assert(od == $past(od) && length == $past(length));
+          if ($past(tx_valid)) assert(tx_byte == $past(tx_byte));
+          if (!$past(streaming && !stop_now && budget != 0 && delay_left == 0 &&
+                     pc < length && op[23:20] == 9 && shifting && !(od[op[19:17]] && tx_bit))) begin
+            assert(tx_shift == $past(tx_shift) && bits_left == $past(bits_left));
+            if ($past(tx_valid)) assert(tx_valid);
+          end else if ($past(bits_left) == 0) begin
+            assert(!tx_valid && bits_left == 7);
+            assert(tx_shift == {$past(tx_byte[6:0]), 1'b0});
+          end else begin
+            assert(bits_left == $past(bits_left) - 1);
+            assert(tx_shift == {$past(tx_shift[6:0]), 1'b0});
+          end
+          if ($past(!stop_now && budget != 0 && delay_left == 0 && pc < length &&
+                    streaming && op[23:20] == 11 && od[op[19:17]]))
+            assert(!busy && status == 3 && pad_oe == 0);
           if ($past(stop_now)) assert(!busy && status == 7);
           else if ($past(budget) == 0) assert(!busy && status == 4);
           else if (busy && $past(streaming && pop)) assert(budget==WATCHDOG);
@@ -40,6 +63,14 @@ PROPERTIES = """
         end else if (busy) begin
           assert($past(committed && request && parser == IDLE && (h_data == 3 || h_data == 9)));
           assert(budget == WATCHDOG && pc == 0 && history == 0 && !rx_valid && !tx_valid);
+          assert(bits_left == 0 && read_part == 3);
+        end else if (!$past(committed) && committed) begin
+          // COMMIT enables readback. Execution disables it until another commit.
+          assert(read_part == 0 && pc == 0);
+        end else if (committed && $past(read_part) != 3) begin
+          assert(read_part <= 2);
+        end else if (committed && $past(read_part) == 3) begin
+          assert(read_part == 3);
         end
       end
     end

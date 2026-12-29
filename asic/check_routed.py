@@ -1,6 +1,6 @@
 """Check EdgeWeave's 12 MHz post-route reports in an original GDS_logs ZIP.
 
-Usage: python3 asic/check_routed.py GDS_logs.zip
+Usage: python3 asic/check_routed.py GDS_logs.zip (or an extracted runs/wokwi directory)
 This checks extracted timing, electrical limits and final physical error counts.
 Tiny Tapeout precheck, gate simulation and the pin regression are separate.
 """
@@ -46,6 +46,26 @@ def read_evidence(archive):
         return metrics, corners
 
 
+def step_number(path):
+    return int(path.name.split("-", 1)[0])
+
+
+def read_directory(root):
+    """Read an actions/download-artifact tree rooted at runs/wokwi."""
+    steps = sorted(root.glob("[0-9]*-*"), key=step_number)
+    states = [p / "state_out.json" for p in steps if p.name.endswith("-misc-reportmanufacturability")]
+    if len(states) != 1:
+        raise ValueError("Expected one final manufacturability state")
+    metrics = json.loads(states[0].read_text())["metrics"]
+    reports = [f for p in steps if p.name.endswith("-openroad-stapostpnr")
+               for f in p.rglob("checks.rpt")]
+    if sorted(f.parent.name for f in reports) != sorted(CORNERS):
+        raise ValueError("Missing or unexpected extracted corners")
+    corners = {f.parent.name: ((f.parent / "resolved.sdc").read_text(), f.read_text())
+               for f in reports}
+    return metrics, corners
+
+
 def evaluate(metrics, corners):
     errors = []
 
@@ -59,9 +79,21 @@ def evaluate(metrics, corners):
 
     for key in PHYSICAL:
         check(key)
+    # Keep the aggregate checks from the electrical audit too. A corrupt
+    # summary must not hide behind otherwise valid per-corner reports.
+    for mode in ("setup", "hold"):
+        check(f"timing__{mode}__ws", nonnegative=True)
+        check(f"timing__{mode}__tns")
+    if set(corners) != set(CORNERS):
+        errors.append("Missing or unexpected extracted corners")
     for corner in CORNERS:
+        if corner not in corners:
+            continue
         sdc, report = corners[corner]
-        if not all(line in sdc.splitlines() for line in SDC):
+        commands = {line.split()[0] for line in SDC}
+        constraints = [line for line in sdc.splitlines()
+                       if line.strip() and line.split()[0] in commands]
+        if sorted(constraints) != sorted(SDC):
             errors.append(f"{corner} has unexpected clock or fanout constraints")
         if not report.strip() or "VIOLATED" in report:
             errors.append(f"{corner} checks.rpt is empty or contains violations")
@@ -80,7 +112,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     args = parser.parse_args()
-    errors = evaluate(*read_evidence(args.archive))
+    reader = read_directory if args.archive.is_dir() else read_evidence
+    errors = evaluate(*reader(args.archive))
     if errors:
         raise SystemExit("FAIL\n" + "\n".join(errors))
     print("PASS routed report checks")

@@ -1,3 +1,4 @@
+# Historical, unbuilt direct 125 MHz demo. Use selftest.tcl or sensor.tcl for the 12 MHz MMCM.
 # vivado -mode batch -source fpga/build.tcl
 set fpga [file dirname [file normalize [info script]]]
 set root [file dirname $fpga]

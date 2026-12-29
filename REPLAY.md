@@ -1,6 +1,6 @@
 ## Replay the timing experiment
 
-Run from the repository root with Python 3.10+ and Icarus Verilog (`iverilog` and `vvp` on PATH). The Python tools use only the standard library. Use `python3` if that is your interpreter name.
+Run from the repository root with Python 3.10+ and Icarus Verilog (`iverilog` and `vvp` on PATH). The Python tools use only the standard library. Use `python3` on systems where `python` selects a different version. On Windows use `py -3` or `python` with Icarus available in the same shell. When using WSL, run the Linux interpreter and simulator together.
 
 ```sh
 python verify.py --demo --report edgeweave-trace.html
@@ -46,7 +46,19 @@ python verify.py
 python verify.py --sweep
 ```
 
-The first command runs 22 Python tests. The second includes them and runs the RTL suites. The optional sweep also assembles all 32,768 I²C address/index encodings, which occupy 186–208 words. The runner creates all simulator inputs in a temporary directory and prints the RTL hashes.
+The first command runs the Python unit suite. The second includes those tests and runs the RTL benches, including `tb_stream`, `tb_service`, `tb_peripherals` and the simulated FPGA sensor loader. The shell entry point `sh sim/run.sh` forwards the same options. The optional sweep also assembles all 32,768 I²C address/index encodings, which occupy 186–208 words. The runner creates all simulator inputs in a temporary directory and prints the RTL hashes.
+
+### What fast CI checks
+
+The [push and PR workflow](.github/workflows/ci.yml) runs the Python suite, compares the generated Tiny Tapeout overlay, elaborates the two FPGA hosts, executes the default simulations and checks control and memory proofs. The editable `rtl/` sources select behavioral memory by default. The generated `src/` selects the IHP store. Most of its 1.02 MB configuration describes 11,893 placement seeds. A fast run does not perform layout.
+
+Use `python verify.py --ihp-cells DIR` with the pinned Icarus 13 and both `sg13cmos5l_udp.v` and `sg13cmos5l_stdcell.v` in DIR. The [simulator setup](.github/actions/setup-ihp-sim/action.yml) records the hashes. Icarus 11 can leave delayed IHP signals undriven. Both streaming and peripheral benches run against the functional cells. The shorter watchdog in `tb_service` overrides a bare-core parameter. A routed wrapper has a fixed budget, so service remains an RTL test.
+
+For real adapters see [the host API](STREAMING.md#host-interface). Use `exchange` for firmware-matched lengths or `exchange16` for the original demo. Both can pause polling with `sleep=time.sleep` and `poll_interval`.
+
+### Assembler diagnostics
+
+`python assemble.py file.ew` keeps the encoded words on stdout. Warnings on stderr cover trailing labels, streaming-only instructions, loops without an earlier count and unreachable unlabeled code. Use `--strict` to reject warnings, including the STREAM reminder for valid streaming programs. Labels follow Python identifiers, including non-ASCII characters. The assembler uses Python base-zero integer syntax. For example `1_0`, `0b1010`, `0o12` and `0xA` all mean ten. Quoted labels and arbitrary expressions are unsupported.
 
 ### Can arbitrary firmware leave a pin driven?
 

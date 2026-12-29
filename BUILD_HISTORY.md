@@ -2,6 +2,20 @@
 
 [Live workflow](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml) | [Implementation](asic/STORE.md) | [Verification](VERIFICATION_PLAN.md) | [FPGA lab](fpga/LAB.md)
 
+## V2 streaming layout and promotion
+
+[Revision 74e3994](https://github.com/shiventaparia/EdgeWeave/commit/74e3994850b8b008b770756400a4c40c74bfdbef) passed all seven jobs in [run 52092627488](https://github.com/shiventaparia/EdgeWeave/actions/runs/52092627488). The earlier electrical report exposed a ninth load on `_4119_` after diode insertion. Placing its eight logic sinks close to the buffer removed the fanout violation. The stricter audit then caught a Metal2 antenna violation. Offsetting the bank 14 lane 2 input mux by 8 µm cleared it. The 11,893 V2 locations and the limit of eight loads stayed fixed after verification.
+
+The following SHA-256 digests belong to `74e3994`. See the [verification record](results/v2.md) for job links and functional coverage.
+
+```text
+b080d21742f197182a7d2a7aa739046cc5d436a26d70a2e26c29ba92f25cf944  tt_submission.zip
+73e4eddc397df2ea729178f7358d548f7ce20fbfce29b6262589c795369fd27d  tt_um_edgeweave.gds
+5ea1adcc4dd7f72fab5592a25481e50d63849e49a89ab8261596348374afea98  tt_um_edgeweave.v
+```
+
+Promotion to `main` at [8f0b526](https://github.com/shiventaparia/EdgeWeave/commit/8f0b526d3e10ebb0173282ff9f44cf885e4086a0) used LibreLane 3.1.0. Both [the layout and checks](https://github.com/shiventaparia/EdgeWeave/actions/runs/52125143560) and [the independent pin replay](https://github.com/shiventaparia/EdgeWeave/actions/runs/52145968640) passed. The routed Verilog digest matched V2. The GDS and ZIP digests changed. These are simulation and physical-design results. No hardware measurements were taken.
+
 [Build #15 results](#shorter-control-paths-in-build-15) · [Baseline build #10](#build-ten-results) · [Earlier attempts](#previous-builds-and-why-they-stopped)
 
 ## Store distribution experiment

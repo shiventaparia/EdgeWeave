@@ -1,5 +1,8 @@
 """Derive tie numbering and bounded control seeds from mapped DEF snapshots."""
 from pathlib import Path
+from decimal import Decimal as D
+import csv
+import json
 from placement import locations
 import bisect, collections, re, sys
 src = Path(sys.argv[1])
@@ -11,7 +14,10 @@ print("Measured snapshot",snapshot)
 data = snapshot.read_text().replace(chr(92),"")
 units = int(re.search(r"UNITS DISTANCE MICRONS (\d+)",data)[1])
 fixed = locations()
-pos = {n:(c,int(x)/units,int(y)/units) for n,c,x,y in re.findall(
+# placement.py is frozen. Convert its rounded coordinates at the boundary.
+for cell in fixed.values():
+    cell["location"] = [D(str(t)) for t in cell["location"]]
+pos = {n:(c,D(x)/units,D(y)/units) for n,c,x,y in re.findall(
     r"- (\S+) (\S+)[^;]*?\+ (?:PLACED|FIXED) \( (\d+) (\d+) \)",data.split("COMPONENTS ")[1].split("END COMPONENTS")[0])}
 print("Missing at snapshot",len(set(fixed)-pos.keys()),sorted(set(fixed)-pos.keys())[:6])
 feedback = {n for n in fixed if n.endswith(".feedback_i")}
@@ -41,7 +47,7 @@ print("Tie start",start)
 def component_map(path):
     src = path.read_text(errors="replace").replace(chr(92),"")
     items = src.split("COMPONENTS ")[1].split("END COMPONENTS")[0]
-    return {n:(c,int(x)/units,int(y)/units) for n,c,x,y in re.findall(
+    return {n:(c,D(x)/units,D(y)/units) for n,c,x,y in re.findall(
         r"- (\S+) (\S+)[^;]*?\+ (?:PLACED|FIXED) \( (\d+) (\d+) \)",items)}
 before = pos if early else component_map(next(p for p in defs if "repairdesignpostgpl" in p.parent.name))
 seeded = pos if early else component_map(next(p for p in defs if "manualglobalplacement" in p.parent.name))
@@ -74,7 +80,7 @@ if early:
     for reg, tie in ties.items():
         x,y=fixed[reg]["location"]
         assert pos[tie][0]=="sg13cmos5l_tiehi"
-        fixed[tie]={"location":[x,round(y+3*3.78,3)]}
+        fixed[tie]={"location":[x,y + 3*D("3.78")]}
     base.update({n:tuple(item["location"]) for n,item in fixed.items()})
 print("Baseline span and cuts",measure(base))
 # Use only unseeded gates present before manual placement. Exclude clocks, sequential cells and ties.
@@ -85,8 +91,17 @@ valid = {n for n,(c,x,y) in pos.items() if n in before and n in seeded and n not
 root = {n for n in valid if any(any(".lanes[" in q or ".gate_i" in q for q in ns) for ns in near[n])}
 expanded = root | {q for n in root for ns in near[n] for q in ns if q in valid}
 print("Candidates",len(root),len(expanded),sorted(root)[:4],sorted(root)[-4:])
-xs = [32+428*b+16*i for b in range(4) for i in range(24)]
-ys = [round(14+174*b+i*3.78,3) for b in range(4) for i in (0,2,6,8,9,10,12,16,26,28,29,30,32,36,38,39,40,41,42,43)]
+xs = [D(32+428*b+16*i) for b in range(4) for i in range(24)]
+ys = [14+174*b+i*D("3.78") for b in range(4) for i in (0,2,6,8,9,10,12,16,26,28,29,30,32,36,38,39,40,41,42,43)]
+# Prefer the frozen V2 site only for equal-cost moves. The graph and
+# occupancy still decide eligibility, cost, and the improvement threshold.
+with Path(__file__).with_name("control_placement.csv").open(newline="") as stream:
+    # These six row ties changed order when moving off binary floats.
+    row_ties = {"_5112_", "_5114_", "_5503_", "_5531_", "_5726_", "_5749_"}
+    prior = {r["instance"]: (xs[int(r["column"])], ys[int(r["row"])])
+             for r in csv.DictReader(stream) if r["instance"] in row_ties}
+
+
 def search(allowed, limit=20):
     bins = collections.Counter()
     block = lambda x,y: (xs.index(x)//4, ys.index(y)//5)
@@ -104,11 +119,11 @@ def search(allowed, limit=20):
                 start=bisect.bisect_left(grid,center)
                 return sorted((cost(d,t),abs(t-center),t) for t in grid[max(0,start-6):start+6])[:7]
             x,y=xy[n]
-            orig=cost(0,x)+0.7*cost(1,y)
-            options=[(cx+0.7*cy,dx+dy,u,v) for cx,dx,u in best(0,xs) for cy,dy,v in best(1,ys)
+            orig=cost(0,x)+D("0.7")*cost(1,y)
+            options=[(cx+D("0.7")*cy,dx+dy,u,v) for cx,dx,u in best(0,xs) for cy,dy,v in best(1,ys)
                      if (u,v) not in taken and bins[block(u,v)] < limit]
             if not options: continue
-            score,_,u,v=min(options)
+            score,_,u,v=min(options, key=lambda o: (o[0], o[2:] != prior.get(n), *o[1:]))
             if orig-score < (12 if n in plan else 55): continue
             if n in plan:
                 taken.remove(plan[n])
@@ -127,8 +142,15 @@ plan=search(expanded,8)
 cluster = ["_4120_", "_4123_", "_4128_", "_4131_", "_4119_",
            "_4134_", "_4140_", "_4144_", "_4198_"]
 assert sorted(cluster) in near["_4119_"], "Recheck the eight-load buffer after synthesis"
-for i,n in enumerate(cluster):
-    plan[n] = (xs[15+i%3], ys[73+i//3])
+targets = {n: (xs[15+i%3], ys[73+i//3]) for i,n in enumerate(cluster)}
+others = {n:xy for n,xy in plan.items() if n not in targets}
+taken = {tuple(item["location"]) for item in fixed.values()} | set(others.values())
+assert not taken.intersection(targets.values()), "buffer cluster collides with another seed"
+assert len(set(targets.values())) == len(targets)
+bins = collections.Counter((xs.index(x)//4, ys.index(y)//5)
+                           for x,y in [*others.values(), *targets.values()])
+assert max(bins.values()) <= 8, "buffer cluster exceeds control bin capacity"
+plan.update(targets)
 print("Clustered placement",len(plan),measure({**base,**plan}))
 for n,(x,y) in sorted(plan.items()):
     print("seed",n,xs.index(x),ys.index(y))
@@ -136,6 +158,14 @@ for n,(x,y) in sorted(plan.items()):
 if "--check" in sys.argv:
     from placement import place_reset_ties,place_controls
     expected=place_controls(place_reset_ties(locations()))
+    config = Path(__file__).resolve().parents[1] / "src/config.json"
+    assert expected == json.loads(config.read_text())["MANUAL_GLOBAL_PLACEMENTS"]
+    if early:
+        regenerated = {n:tuple(c["location"]) for n,c in fixed.items()} | plan
+        reference = {n:tuple(D(str(t)) for t in c["location"]) for n,c in expected.items()}
+        changes = {n for n in regenerated.keys() | reference.keys()
+                   if regenerated.get(n) != reference.get(n)}
+        assert not changes, ("placement drift", len(changes), sorted(changes)[:12])
     assert set(expected)<=before.keys(), sorted(set(expected)-before.keys())[:20]
     assert all(tie in expected for tie in ties.values())
     assert len(expected)==len(set(tuple(v["location"]) for v in expected.values()))
