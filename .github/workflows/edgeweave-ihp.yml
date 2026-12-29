@@ -125,6 +125,8 @@ jobs:
           python3 verify.py --demo --netlist "$RUNNER_TEMP/design.v"
           python3 stream.py --netlist "$RUNNER_TEMP/design.v"
           python3 peripherals.py --netlist "$RUNNER_TEMP/design.v"
+          python3 verify.py --onewire --netlist "$RUNNER_TEMP/design.v"
+          python3 verify.py --parallel --netlist "$RUNNER_TEMP/design.v"
   regression:
     if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04

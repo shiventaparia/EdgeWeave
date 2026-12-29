@@ -1,6 +1,6 @@
 # Private 8×4 physical-flow handoff
 
-> Historical reference. For the current public 8x4 build at 12 MHz, see the [build history](../BUILD_HISTORY.md) and [IHP store](../asic/STORE.md). Earlier timing targets, runner plans and outstanding tasks describe that checkpoint.
+> Historical reference. For the current public 8x4 build at 12 MHz, see the [build history](../../BUILD_HISTORY.md) and [IHP store](../../asic/STORE.md). Earlier timing targets, runner plans and outstanding tasks describe that checkpoint.
 
 The public source tree contains the RTL and local simulation suite. This historical handoff describes a separate private template checkout for physical design.
 
