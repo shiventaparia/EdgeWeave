@@ -1,0 +1,53 @@
+name: EdgeWeave V3 IHP hardening
+on:
+  push:
+    branches: [experiment/v3-tx-frame-guard]
+    paths:
+      - '.github/workflows/v3-ihp.yml'
+      - 'experiments/v3_tx/**'
+      - '!experiments/v3_tx/**/*.md'
+permissions:
+  contents: read
+concurrency:
+  group: edgeweave-v3-ihp-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  placement:
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/experiment/v3-tx-frame-guard'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/check-overlay
+      - uses: actions/checkout@v7
+        with:
+          repository: TinyTapeout/tt-support-tools
+          ref: a329b99ef7e38e8c7953c06e2a02fb94bf67dbdd
+          path: tt
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: Prepare the V3 discovery pass with only named memory cells
+        run: |
+          python3 -B experiments/v3_tx/stage.py --discover
+          pip install -r tt/requirements.txt
+          ./tt/tt_tool.py --create-user-config --pdk ihp-sg13cmos5l
+          pip install librelane==3.1.0
+      - name: Measure actual V3 cells before manual placement
+        run: |
+          mkdir -p runs/wokwi
+          python -m librelane --docker-no-tty --dockerized --pdk ihp-sg13cmos5l \
+            --run-tag wokwi --force-run-dir runs/wokwi --hide-progress-bar \
+            --to OpenROAD.RepairDesignPostGPL src/config_merged.json
+          mkdir discovery
+          cp runs/wokwi/*-openroad-repairdesignpostgpl/tt_um_edgeweave.def discovery/
+          sha256sum src/edgeweave.v discovery/tt_um_edgeweave.def
+      - uses: actions/upload-artifact@v7
+        with:
+          name: v3-repaired-graph
+          path: discovery/
+          if-no-files-found: error
