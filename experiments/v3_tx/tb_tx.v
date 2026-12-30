@@ -9,8 +9,18 @@ module tb_tx;
   wire ready=result[9], valid=result[8];
   integer i;
   always #5 clk=~clk;
+`ifdef ROUTED_PINS
+  // The hard macro exposes only TT pins and uses the production watchdog.
+  wire [7:0] uo;
+  tt_um_edgeweave dut(.clk(clk), .rst_n(rst_n), .ena(1'b1),
+                      .ui_in({3'b000,req,data}), .uo_out(uo),
+                      .uio_in(8'h01), .uio_out(value), .uio_oe(oe));
+  assign {result[9:8],ack,busy,status}=uo;
+  assign result[7:0]=0;  // sample read mode is not used by these tests
+`else
   edgeweave #(.WATCHDOG(24'd32)) dut(clk, rst_n, data, req, ack, busy, status,
                                     8'h01, value, oe, result);
+`endif
 
   task reset_host;
     begin
@@ -102,10 +112,16 @@ module tb_tx;
     for (i=3;i<=13;i=i+1) begin
       boundary(i,0);
       repeat(14) @(negedge clk); stopped(1);
+`ifndef ROUTED_PINS
       boundary(i,1);
       send(5); stopped(7);
+`endif
     end
+`ifdef ROUTED_PINS
+    $display("PASS 11 HALT alignments at TT pins");
+`else
     $display("PASS 11 HALT and 11 watchdog alignments");
+`endif
 
     // First TX is queued. Reject the next one, then consume the first
     // byte during the rejected frame. Space must stay hidden until drain.
@@ -137,18 +153,20 @@ module tb_tx;
       send(0); word(24'h800000); send(2);
       run_image; send(6);
       if (i) send(6);
+`ifndef ROUTED_PINS
       repeat(80) @(negedge clk); stopped(4);
       if (!i) send(9);
       stopped(4); send(5); stopped(4);
       run_image; send(6);
       if (i) send(6);
+`endif
       reset_host;
       send(4); send(6); send(6);             // OD data, never a TX command
       send(0); word(24'h200006); word(0); send(2);
       run_image;
       repeat(7) @(negedge clk); stopped(1);
     end
-    $display("PASS full TX, POP, STOP, non-streaming, silence, reset and payload 6");
+    $display("PASS full TX, POP, STOP, non-streaming, reset and payload 6");
 `endif
     $finish;
   end
