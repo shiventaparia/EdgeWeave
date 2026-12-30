@@ -1,5 +1,7 @@
 # Experimental V3 TX frame guard
 
+**[IHP layout and signoff results](asic.md)** · All eight physical workflow jobs passed at `5fcecad`. The competition branch and archived V2 packages remain separate.
+
 A late TX byte can restart V2. Start a committed `DELAY 2, HALT` image in stream mode and immediately send `6 9 5`. The engine halts one cycle before it acknowledges `6`. V2 reports status 6, then interprets the high nibble `9` as a fresh STREAM command. The low nibble `5` can stop that run. Payload `0` can instead invalidate the image.
 
 This [roadmap experiment](../../docs/v3_roadmap.md) reserves the next two host transfers whenever the command parser sees `6`. A two-bit count survives engine termination. The transport acknowledges discarded transfers with the usual latency. They cannot reach the command decoder, POP, STOP or the IHP program store. The wrapper, instruction set and normal byte order stay the same.
@@ -73,4 +75,4 @@ for rev in v2 v3; do
 done
 ```
 
-Generated V3 core SHA-256 (LF) is `6953766e1b1a8bbbdcda6167a3ac0b7dc036e122ccdd7f7b7da12276e7749cc9`. The original [V2 submission evidence](../../results/v2.md) applies only to V2. V3 has no IHP layout, extracted timing, DRC, LVS, precheck or silicon measurements. Review the partial-frame recovery contract before considering a separate ASIC implementation.
+Generated V3 core SHA-256 (LF) is `6953766e1b1a8bbbdcda6167a3ac0b7dc036e122ccdd7f7b7da12276e7749cc9`. The original [V2 submission evidence](../../results/v2.md) applies only to V2. For the ASIC version, use the [V3 artifact and matching source](asic.md). Physical board and silicon measurements remain pending.
