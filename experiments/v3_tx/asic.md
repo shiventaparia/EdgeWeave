@@ -1,8 +1,29 @@
 # EdgeWeave V3 ASIC verification
 
+## Verified main build
+
+Use the **[Tiny Tapeout package for 38fbc68](https://github.com/shiventaparia/EdgeWeave/actions/runs/52956755184/artifacts/18330837022)**. Check `tt_submission/commit_id.json` inside the ZIP against [the main commit](https://github.com/shiventaparia/EdgeWeave/tree/38fbc687b5bf5c15ea7d41bda6da37a095d1bb03) and [run 52956755184](https://github.com/shiventaparia/EdgeWeave/actions/runs/52956755184). All seven jobs passed on 31 December 2026.
+
+* **Physical checks.** The [layout logs](https://github.com/shiventaparia/EdgeWeave/actions/runs/52956755184/artifacts/18329309706) show zero routing, Magic DRC and antenna violations and a unique Netgen LVS match. The [electrical audit](https://github.com/shiventaparia/EdgeWeave/actions/runs/52956755184/job/163993375606) reproduced the [timing below](#extracted-timing-at-12-mhz), including zero setup headroom. All [10 prechecks](https://github.com/shiventaparia/EdgeWeave/actions/runs/52956755184/artifacts/18333268315) passed with zero items in all three KLayout reports.
+* **Logic checks.** [RTL and formal checks](https://github.com/shiventaparia/EdgeWeave/actions/runs/52956755069) passed. The [separate pin replay](https://github.com/shiventaparia/EdgeWeave/actions/runs/52974914160) used this ZIP's functional netlist without delay annotation. It matched 22,218 I²C cycles and completed two 16-byte SPI transfers after a single program load. The peripheral, 1-Wire and concurrent UART/SPI tests also passed.
+
+The [review build at 6351aa1](https://github.com/shiventaparia/EdgeWeave/actions/runs/52923333318) and the merge have identical Git trees. Both reproduced the [original V3 build](#original-v3-build). All three share the [five pinned inputs](../../asic/v3-inputs.sha256), repaired DEF, routed netlist, OASIS, LEF and 35 physical, timing and electrical metrics. Only the library and structure timestamps differ across the GDS files. Only the `*DATE` line differs across the nominal SPEF files.
+
+### SHA-256 for the main build
+
+```text
+212179d72e7b27d76ff2ae1731fda8f3e66c8a98eb65ee3444a9e2e210e2152b  tt_submission.zip
+96367d779e8d9fb6b31204c054c5aa60c584074ae572501ff0d4c0bedde0aa3e  tt_um_edgeweave.gds
+dc328225206d4f21aaaf80a36b3150df25e2619731a4e92a92dc4f1171dcb858  tt_um_edgeweave.v
+1ae884ca2c3b56a9fe8a7836ac7f980ce507875fab89176a5e9e146214e89d1e  GDS_logs.zip
+12aa1a458164b1aca9458dd28ca8ae9a1a92862425263c22735b603fe8051257  precheck_reports.zip
+```
+
+## Original V3 build
+
 All eight jobs in [run 52683086280](https://github.com/shiventaparia/EdgeWeave/actions/runs/52683086280) passed on 30 December 2026 for [hardware revision 5fcecad](https://github.com/shiventaparia/EdgeWeave/tree/5fcecad2244524689ec99aaf344d978ee5378a8c). This is a separate Tiny Tapeout IHP SG13CMOS5L implementation of the [TX frame guard](README.md). No design was submitted for fabrication.
 
-**[Download the V3 submission ZIP](https://github.com/shiventaparia/EdgeWeave/actions/runs/52683086280/artifacts/18218221209)** · [Layout image](https://github.com/shiventaparia/EdgeWeave/actions/runs/52683086280/artifacts/18217722570) · [Full logs](https://github.com/shiventaparia/EdgeWeave/actions/runs/52683086280/artifacts/18218480501) · [Precheck reports](https://github.com/shiventaparia/EdgeWeave/actions/runs/52683086280/artifacts/18220112294)
+[Original 5fcecad ZIP](https://github.com/shiventaparia/EdgeWeave/actions/runs/52683086280/artifacts/18218221209) · [Layout image](https://github.com/shiventaparia/EdgeWeave/actions/runs/52683086280/artifacts/18217722570) · [Full logs](https://github.com/shiventaparia/EdgeWeave/actions/runs/52683086280/artifacts/18218480501) · [Precheck reports](https://github.com/shiventaparia/EdgeWeave/actions/runs/52683086280/artifacts/18220112294)
 
 GitHub artifacts require sign-in and expire. Check `tt_submission/commit_id.json` against the full revision and run link above. V2 and V3 share the top name `tt_um_edgeweave`. Keep the two packages in separate directories. The root build now uses the V3 inputs from this package. [V2](../../results/v2.md) remains on [archive/v2](https://github.com/shiventaparia/EdgeWeave/tree/archive/v2).
 
@@ -40,6 +61,8 @@ The [original V3 workflow](https://github.com/shiventaparia/EdgeWeave/blob/5fcec
 3. The full run uses those seeds and checks their regeneration against its own repaired graph. The downstream jobs verify the final constraints, input files, run identity and functional netlist. To independently audit the downloaded archive from the repository root, run `python3 -B asic/check_routed.py /path/to/GDS_logs.zip`.
 
 ### SHA-256 receipts
+
+These hashes belong to `5fcecad`. Use the [main build hashes](#verified-main-build) for `38fbc68`.
 
 ```text
 6b11d91a11afe1d712231ce2b4c63bcdafe57cfca092f63da31333b5da3eded9  tt_submission.zip
