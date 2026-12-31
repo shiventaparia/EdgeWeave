@@ -1,6 +1,6 @@
 # Tiny Tapeout project information
 project:
-  title:        "EdgeWeave"      # Project title
+  title:        "EdgeWeave V3"      # Project title
   author:       "Shiven Taparia"      # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
   description:  "Eight-lane programmable protocol emulator with streaming TX, RX and program readback"      # One line description of what your project does

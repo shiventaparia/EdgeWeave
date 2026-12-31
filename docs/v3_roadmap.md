@@ -1,11 +1,11 @@
-# EdgeWeave V3 design questions
+# EdgeWeave follow-up design questions
 
-**Proposal only.** The V2 [submission design](../results/v2.md) remains frozen. A hardware change needs explicit approval, a new revision and a new layout with independent verification. Keep V2 available until a replacement passes.
+V3 implements [TX frame recovery](../experiments/v3_tx/). The other proposals below are future work. The [V2 design](../results/v2.md) is archived separately.
 
 ## 1. Make host failures recoverable
 
 - Enforce `4 <= ADDR_BITS <= 8` for the existing bank organization or derive PC, length, bank and jump widths from the capacity. Exercise every allowed depth and out-of-image branch.
-- If command 6 arrives while idle or without TX space, consume and discard the next two nibbles. Define how a partial frame terminates on timeout or reset. Consider a sticky host error flag that leaves the execution status intact. Test HALT and watchdog expiry at every handshake boundary.
+- **Implemented in V3.** Command 6 owns two following transfers even after rejection or HALT. Engine timeout preserves framing. Reset cancels an incomplete frame. A sticky host error flag remains an option.
 - Lock the open-drain mask after COMMIT or invalidate the committed image when command 4 changes it. Check that a new mask cannot silently change a verified program's behavior.
 - Reset `pending` and `row` explicitly in the IHP store. Check reset during the last APPEND and prove no stale write crosses reset.
 - Consider an opt-in TX-only watchdog service event for continuous senders. Require actual forward progress so a stuck transmitter still releases its pins.
@@ -20,7 +20,7 @@ Prototype four- and eight-byte TX/RX FIFOs. At 500 kHz one byte takes 16 µs. Fo
 ## 3. Revisit implementation and timing
 
 - Specify `PNR_SDC_FILE` and `SIGNOFF_SDC_FILE` for the first synchronizer stages `req_m` and `in_m`. Document bundled `h_data` setup and hold relative to request and acknowledgment. Review exceptions and unconstrained endpoints explicitly.
-- Compare standalone hardening of the 256 × 24 store with a shuttle-eligible IHP SRAM. Evaluate latency, area, power routing and a migration away from 11,893 manual sites, reset tie suffix 233 and the `_4119_` to `_4198_` cluster.
+- Compare standalone hardening of the 256 × 24 store with a shuttle-eligible IHP SRAM. Evaluate latency, area, power routing and a migration away from 11,900 manual sites and their dependence on synthesized cell names.
 - Seek positive setup margin beyond V2's 0.000 ns with latch borrowing. Evaluate min/max RC extraction and SDF gate simulation alongside nominal-interconnect STA. Rerun functional proofs, layout, DRC, LVS, antenna, electrical checks, precheck and routed tests on one revision.
 - Confirm the shuttle naming rules before replacing `tt_um_edgeweave` with `tt_um_shiventaparia_edgeweave`. Coordinate wrapper, metadata, testbench and artifact names.
 

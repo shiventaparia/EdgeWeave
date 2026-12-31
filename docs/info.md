@@ -1,8 +1,8 @@
 ## How it works
 
-EdgeWeave V2 executes a program of up to 256 24-bit instructions at 12 MHz. One instruction stream controls eight bidirectional pins. Firmware sets output values and enables, waits for synchronized inputs, samples bits, branches and counts loops. The host can also supply and consume bytes during execution.
+EdgeWeave V3 executes a program of up to 256 24-bit instructions at 12 MHz. One instruction stream controls eight bidirectional pins. Firmware sets output values and enables, waits for synchronized inputs, samples bits, branches and counts loops. The host can also supply and consume bytes during execution.
 
-Load the program after reset. Present each hexadecimal nibble on ui_in[3:0] before toggling ui_in[4]. Hold the data until uo_out[5] matches the new request level. Bound each wait and reset if a transfer is interrupted. The acknowledgment means the request was seen. Check status separately.
+Load the program after reset. Present each hexadecimal nibble on ui_in[3:0] before toggling ui_in[4]. Hold the data until uo_out[5] matches the new request level. Bound each wait and reset if a transfer is interrupted. The acknowledgment means the request was seen. Check status separately. Command 6 always owns the next two transfers. Send the high then low nibble even if the command is rejected or execution ends. If framing becomes uncertain, reset and reload.
 
 With ui_in[6] low, uo_out[3:0] reports status and uo_out[4] reports busy. With ui_in[6] high, ui_in[5] selects the low (0) or high (1) half of the sample byte. Keep ui_in[7] low. The program controls uio[7:0].
 

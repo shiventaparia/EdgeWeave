@@ -1,7 +1,7 @@
 name: EdgeWeave IHP layout and checks
 on:
   push:
-    branches: [main]
+    branches: [main, experiment/v3-tx-frame-guard]
     paths:
       - 'rtl/**'
       - 'src/**'
@@ -9,6 +9,9 @@ on:
       - 'asic/placement.py'
       - 'asic/control_placement.csv'
       - 'asic/prepare_template.py'
+      - 'asic/remap_store.py'
+      - 'asic/v3-inputs.sha256'
+      - '.github/workflows/edgeweave-ihp.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   gds:
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/v3-tx-frame-guard')
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     steps:
@@ -29,6 +32,8 @@ jobs:
       - name: Exercise the prepared synthesis files before layout
         run: |
           cat "$RUNNER_TEMP/cells.v" src/edgeweave.v src/tt_um_edgeweave.v > "$RUNNER_TEMP/design.v"
+          iverilog -B "$IVL_BASE" -g2012 -s tb_tx -DROUTED_PINS -o "$RUNNER_TEMP/tx.vvp" experiments/v3_tx/tb_tx.v "$RUNNER_TEMP/design.v"
+          vvp -M "$IVL_BASE" "$RUNNER_TEMP/tx.vvp"
           python3 verify.py --onewire --netlist "$RUNNER_TEMP/design.v"
       - name: Journal physical stages until the action returns
         run: |
@@ -38,7 +43,7 @@ jobs:
         with:
           pdk: ihp-sg13cmos5l
           tools-ref: a329b99ef7e38e8c7953c06e2a02fb94bf67dbdd
-      - name: Verify placement identities against the repaired V2 graph
+      - name: Verify placement identities against the repaired V3 graph
         run: python3 asic/remap_store.py runs/wokwi/*-openroad-repairdesignpostgpl/tt_um_edgeweave.def --check
       - name: Collect intermediate evidence even if the action timed out
         if: always()
@@ -67,7 +72,7 @@ jobs:
           fi
   precheck:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/v3-tx-frame-guard')
     runs-on: ubuntu-26.04
     timeout-minutes: 180
     steps:
@@ -76,7 +81,7 @@ jobs:
           tools-ref: a329b99ef7e38e8c7953c06e2a02fb94bf67dbdd
   gl_test:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/v3-tx-frame-guard')
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -87,7 +92,7 @@ jobs:
       - uses: TinyTapeout/tt-gds-action/gl_test@cb8b42247b1281559588339aa31dc0229e10a273 # ttihp27a
   electrical:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/v3-tx-frame-guard')
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     steps:
@@ -100,11 +105,13 @@ jobs:
           path: comparison
       - name: Audit extracted timing and electrical loads
         run: |
+          (cd comparison && grep '  src/' ../asic/v3-inputs.sha256 | sha256sum -c -)
+          python3 -B asic/remap_store.py comparison/runs/wokwi/*-openroad-repairdesignpostgpl/tt_um_edgeweave.def --src comparison/src --check
           python3 asic/check_routed.py comparison/runs/wokwi
           python3 asic/audit_electrical.py comparison/runs/wokwi
   routed_pins:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/v3-tx-frame-guard')
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
@@ -120,15 +127,18 @@ jobs:
         run: |
           test "$(jq -r .commit layout/tt_submission/commit_id.json)" = "$GITHUB_SHA"
           test "$(jq -r .workflow_url layout/tt_submission/commit_id.json)" = "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          (cd layout && sha256sum -c ../asic/v3-inputs.sha256)
           sha256sum layout/tt_submission/tt_um_edgeweave.{gds,v}
           cat "$RUNNER_TEMP/cells.v" layout/tt_submission/tt_um_edgeweave.v > "$RUNNER_TEMP/design.v"
+          iverilog -B "$IVL_BASE" -g2012 -s tb_tx -DROUTED_PINS -o "$RUNNER_TEMP/tx.vvp" experiments/v3_tx/tb_tx.v "$RUNNER_TEMP/design.v"
+          vvp -M "$IVL_BASE" "$RUNNER_TEMP/tx.vvp"
           python3 verify.py --demo --netlist "$RUNNER_TEMP/design.v"
           python3 stream.py --netlist "$RUNNER_TEMP/design.v"
           python3 peripherals.py --netlist "$RUNNER_TEMP/design.v"
           python3 verify.py --onewire --netlist "$RUNNER_TEMP/design.v"
           python3 verify.py --parallel --netlist "$RUNNER_TEMP/design.v"
   regression:
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/v3-tx-frame-guard')
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
@@ -139,12 +149,14 @@ jobs:
       - uses: ./.github/actions/setup-ihp-sim
       - name: Test RTL and functional IHP cells
         run: |
-          python3 verify.py --ihp-cells "$RUNNER_TEMP"
+          python3 -B experiments/v3_tx/check.py --ihp-cells "$RUNNER_TEMP"
           python3 stream.py --emit 16 | diff -u examples/spi_stream16.ew -
           python3 verify.py --parallel --all-replies
       - uses: ./.github/actions/prove
+      - name: Prove TX framing and require the guard-removal counterexample
+        run: YOSYS=yowasp-yosys python3 -B experiments/v3_tx/check.py --formal
   precheck_report:
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/v3-tx-frame-guard')
     needs: precheck
     runs-on: ubuntu-26.04
     timeout-minutes: 5

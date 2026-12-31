@@ -1,9 +1,6 @@
-# EdgeWeave V2 streaming
+# EdgeWeave V3 streaming
 
-[All seven jobs passed](https://github.com/shiventaparia/EdgeWeave/actions/runs/52092627488)
-on `74e3994`. V2 is the submission design. [Build 15](https://github.com/shiventaparia/EdgeWeave/actions/runs/49983244782)
-is the archived fallback and lacks the streaming interface. The [verification record](results/v2.md)
-identifies the V2 layout, netlist and precheck reports.
+V3 preserves the V2 instruction set and makes a late TX frame safe to finish. The [recovery test](experiments/v3_tx/) forces HALT one clock before the TX header acknowledgment. The [V3 verification record](experiments/v3_tx/asic.md) covers the routed implementation. [V2 remains archived](https://github.com/shiventaparia/EdgeWeave/tree/archive/v2).
 
 ## Reproduce the 16-byte challenge
 
@@ -53,7 +50,9 @@ second = exchange16(io, reversed(range(16)))
 
 `load_verified(io, words, od=0)` validates the image and mask before traffic. BEGIN clears sticky status before setting the mask. A busy engine, failed handshake, rejected APPEND, failed COMMIT or mismatched byte stops the transfer. Use `exchange(io, payload, timeout=1.0)` with a program that sends and receives exactly that many bytes. The optional `sleep` callable takes the idle poll interval in seconds. Both exchange helpers default to polling without a sleep.
 
-Keep exclusive control of the adapter. The helper checks busy and status before both TX nibbles. V2 lacks an atomic command and payload transfer. If the engine stops after a check, or a command is interrupted, reset and reload. A STOP nibble inside LOAD_TX is data. Cleanup only attempts STOP for a busy engine outside a partial TX frame and preserves the original exception.
+Keep exclusive control of the adapter. TX ready can change between observation and acknowledgment. Command `6` always consumes two subsequent transfers. When accepted, they form the byte, high nibble first. When rejected or interrupted by engine termination, any outstanding payload is discarded. Even `5` (STOP) counts as data. A host that previously probed with a lone `6` must change.
+
+A low-level driver can finish a known frame and read status. The Python helper checks busy and status before both nibbles and raises on interruption. After a possible partial transfer, reset and reload before reusing it. Cleanup attempts STOP only when busy and outside a partial TX frame. The original exception is preserved.
 
 RUN 3 retains the fixed watchdog and rejects opcodes 9–B. STREAM 9 renews
 the budget only when a pending RX byte is consumed during execution.
@@ -69,7 +68,7 @@ with arbitrary fetch data checks the pad rules, parser states, stalled RX
 data, watchdog refresh and stop priorities. The guard-removal mutation must
 produce a counterexample. The store miter compares latch inputs, enables,
 payload and read paths against revision 65bade4. It separately compares
-the v2 ASIC PC against the v2 behavioral controller. It excludes idle
+the V3 ASIC PC against the V3 behavioral controller. It excludes idle
 LOAD_TX, which the induction proof shows is unreachable. The old wrapper
 comparison now accounts for the two formerly reserved output bits.
 
@@ -77,26 +76,6 @@ The proofs use `ADDR_BITS == 8`. The PC can jump past the image before status 5,
 
 ## Physical placement
 
-[First streaming revision with passing regression](https://github.com/shiventaparia/EdgeWeave/actions/runs/51929380308)
-stopped at manual placement. V2 renumbered synthesis cells. On the repaired
-DEF from stage 32, all 384 staging reset inputs now connect to ties starting
-at suffix 233. The checked-in 168 combinational placements come from
-projecting that net graph onto the bank grid. A further nine placements group buffer
-`_4119_` with its eight sinks. In [run 51930765451](https://github.com/shiventaparia/EdgeWeave/actions/runs/51930765451)
-an antenna diode on that wire raised fanout to nine against a limit of
-eight. The electrical audit now fails on violations in any corner.
+The V3 post-repair graph contains 11,332 named memory sites, 384 reset ties beginning at suffix 234 and 184 selected control placements. The planner checks the feedback delays and tie wiring before selecting bounded groups of control cells. For example, keeping eight loads near their buffer limits exposure to an antenna repair that could add a ninth load. The fanout limit remains eight.
 
-The 11,893 placement names
-and coordinates were checked against this snapshot. Estimated peak cuts
-fell from 703 to 607. This estimate does not establish routability.
-
-To audit, extract the stage 32 DEF from GDS_logs, then run
-`python asic/remap_store.py path/to/tt_um_edgeweave.def --check`.
-The seed list is printed in CSV column order after the word `seed`.
-Recompute after RTL, toolchain or synthesis changes.
-
-Grouping the nine cells fixed fanout. The [next run](https://github.com/shiventaparia/EdgeWeave/actions/runs/52073616844)
-failed the stricter audit with one Metal2 antenna violation on bank 14,
-lane 2. Moving the input mux seed 8 µm changed the route. The
-[verified V2 layout](results/v2.md) passed both checks with the original
-fanout limit of eight.
+To reproduce the placement audit, extract the `OpenROAD.RepairDesignPostGPL` DEF from the matching GDS logs and run `python asic/remap_store.py path/to/tt_um_edgeweave.def --check`. Every one of the 11,900 names and coordinates must agree. The [historical V2 placement study](https://github.com/shiventaparia/EdgeWeave/blob/archive/v2/STREAMING.md#physical-placement) explains why placement numbers cannot be reused across revisions.

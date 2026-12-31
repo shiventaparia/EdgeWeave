@@ -1,6 +1,6 @@
 # EdgeWeave host interface and instruction set
 
-[Competition write-up](COMPETITION.md) · [ASIC program store](asic/STORE.md) · [V2 evidence](results/v2.md)
+[Competition write-up](COMPETITION.md) · [ASIC program store](asic/STORE.md) · [V3 evidence](experiments/v3_tx/asic.md)
 
 ## Data path
 
@@ -47,7 +47,7 @@ When halted, set the open-drain mask, begin, append each word, commit and run. A
 | `1 d5 d4 d3 d2 d1 d0` | Append one 24-bit word, most significant nibble first. |
 | `2` | Commit a nonempty program. |
 | `3` | Start at word zero with a fresh budget, count and sample byte. |
-| `5` | Abort and release pins. Legacy RUN ignores other commands. In streaming mode finish TX data first. |
+| `5` | Abort and release pins. Complete any TX payload first, even in a non-streaming run. |
 
 Preflight the length against the instantiated capacity. Check status after APPEND before sending payload. A rejected APPEND leaves the parser waiting for commands, so continued payload could be interpreted as a new command. Reset on truncated frames or a missing acknowledgment. There is no transport CRC.
 
@@ -63,14 +63,19 @@ After busy falls, read status with `ui_in[6]=0`. On success, set it to 1 and use
 
 All termination paths clear the output enables. Open-drain lanes require external pull-ups. A timeout can release the controller while a target still holds the bus low.
 
-## V2 streaming and program readback
+## V3 streaming and program readback
 
 After COMMIT, command 8 reads one byte through the sample selector.
 Read high, middle and low bytes of every word before starting. The cursor
 increments automatically. Overrun or a read after execution returns status 6. See [firmware and host code](STREAMING.md#host-interface).
 
 Command 9 starts streaming with empty buffers. Only this mode permits opcodes 9, A and B. Legacy RUN stops with status 5 on any of them. With TX ready high, send
-6 then two payload nibbles, high first. Both nibbles are data even if 5.
+6 then two payload nibbles, high first. Once the decoder sees command 6,
+it reserves two transfers, even when idle or when the TX buffer is full.
+If the engine halts or times out mid-byte, the remaining nibbles are
+acknowledged and discarded. Neither STOP (5) nor STREAM (9) can interrupt
+that frame. With a known transfer count, finish the frame. Otherwise
+reset with request low and reload. Waiting alone cannot restore framing.
 With RX valid high, read the stable byte using the sample selector then
 send 7 to consume. Drain after HALT before restarting. Poll flags on each
 transaction. ACK does not guarantee buffer space. A valid POP during an

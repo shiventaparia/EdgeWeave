@@ -11,7 +11,7 @@ args=parser.parse_args()
 target=args.template.resolve()
 f=target/"info.yaml"
 s=f.read_text()
-for a,b in {'title:        ""':'title:        "EdgeWeave"',
+for a,b in {'title:        ""':'title:        "EdgeWeave V3"',
             'author:       ""':'author:       "Shiven Taparia"',
             'description:  ""':'description:  "Eight-lane programmable protocol emulator with streaming TX, RX and program readback"',
             'clock_hz:     0':'clock_hz:     12000000',
@@ -53,11 +53,16 @@ for old, new in [('"PL_TARGET_DENSITY_PCT": 60', '"PL_TARGET_DENSITY_PCT": 42'),
     settings = settings.replace(old, new)
 import json
 from placement import locations, place_reset_ties, place_controls
-settings = settings.replace('"PL_TARGET_DENSITY_PCT": 42',
-                            '"MANUAL_GLOBAL_PLACEMENTS": ' + json.dumps(place_controls(place_reset_ties(locations()))) +
-                            ',\n  "PL_TARGET_DENSITY_PCT": 42')
-assert len(json.loads(settings)["MANUAL_GLOBAL_PLACEMENTS"]) == 11893
-config.write_text(settings)
+cfg = json.loads(settings)
+cells = place_controls(place_reset_ties(locations()))
+assert len(cells) == 11900
+# Preserve the exact numeric representation and key order of the routed overlay.
+placements = {n: {"location": list(map(float, c["location"])), "orientation": c["orientation"]}
+              for n, c in sorted(cells.items())}
+keys = list(cfg)
+keys.insert(keys.index("PL_TARGET_DENSITY_PCT"), "MANUAL_GLOBAL_PLACEMENTS")
+cfg["MANUAL_GLOBAL_PLACEMENTS"] = placements
+config.write_text(json.dumps({k: cfg[k] for k in keys}, indent=2) + "\n")
 for p in [target/"test"/"tb.v",target/"test"/"Makefile"]:
     t=p.read_text().replace("tt_um_example user_project","tt_um_edgeweave user_project")
     p.write_text(t.replace("PROJECT_SOURCES = project.v","PROJECT_SOURCES = edgeweave.v tt_um_edgeweave.v"))
