@@ -1,4 +1,4 @@
-"""Host helpers for the V2 toggle handshake.
+"""Host helpers for the V3 toggle handshake.
 
 io.command(n) presents one nibble, toggles REQ and waits for matching ACK.
 io.read(mode) samples uo_out with ui_in[6:5] set to mode, without a toggle.

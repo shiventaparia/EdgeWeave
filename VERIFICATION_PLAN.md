@@ -1,8 +1,12 @@
 # How to tell whether two pin programs are equivalent
 
-[IHP store comparison](asic/STORE.md#reproduce-the-functional-comparison) | [V2 physical verification](results/v2.md) | [Previous layouts](BUILD_HISTORY.md)
+[IHP store comparison](asic/STORE.md#reproduce-the-functional-comparison) | [V3 physical verification](experiments/v3_tx/asic.md) | [Previous layouts](BUILD_HISTORY.md)
 
-## V2 streaming test strategy
+## V3 recovery and compatibility
+
+[The comparison bench](experiments/v3_tx/tb_late.v) resets and reloads the engine for each byte. It launches TX while running and checks for HALT one clock before the header acknowledgment. A restart is counted once per byte if busy goes high after either payload nibble. The test checks that V3 keeps the original image and can start it again on the first real STREAM. The [pin comparator](experiments/v3_tx/compare.v) separately compares valid traffic on all 24 output and enable bits. The two tests run on RTL and can also run on [paired routed netlists](experiments/v3_tx/).
+
+## Streaming test strategy
 
 [The bench](sim/tb_stream.v) fills all 256 addresses with varying words and compares each of the 768 readback bytes. One extra read must raise status 6. It then loads the 66-word mode 0 program once. A target model changes MISO on falling edges and checks MOSI on rising edges. Each of two different frames needs exactly 128 rising edges under a single active chip select. Each high phase and every low phase within a byte must last 12 clocks. Between bytes the consumer can stall. The host deliberately withholds a POP for 300 clocks, reads both nibbles and checks the final byte even after HALT. The same bench runs against RTL, functional IHP cells and the routed wrapper.
 

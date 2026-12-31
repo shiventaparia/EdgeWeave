@@ -62,7 +62,7 @@ For real adapters see [the host API](STREAMING.md#host-interface). Use `exchange
 
 ### Can arbitrary firmware leave a pin driven?
 
-Run **python prove.py --mutation** with Yosys (V2 tested with 0.72). [The proof](prove.py) uses temporal induction after a synchronous reset. Each instruction fetch is a fresh arbitrary 24-bit word, even if the program jumps back to the same address. The host request, nibble and pad inputs can change each cycle. No well-behaved firmware assumption is needed.
+Run **python prove.py --mutation** with Yosys (see the pinned version in the [formal action](.github/actions/prove/action.yml)). [The proof](prove.py) uses temporal induction after a synchronous reset. Each instruction fetch is a fresh arbitrary 24-bit word, even if the program jumps back to the same address. The host request, nibble and pad inputs can change each cycle. No well-behaved firmware assumption is needed.
 
 * An idle engine has zero output enables. No enabled open-drain lane drives a high value.
 * Only a committed image can start. The loader cannot append past the 256-word limit. The open-drain mask and length remain stable during execution.

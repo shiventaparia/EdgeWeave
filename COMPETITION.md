@@ -1,6 +1,6 @@
 # EdgeWeave | When the right byte arrives on the wrong clock
 
-[Jane Street Protocol Emulator ASIC Competition](https://blog.janestreet.com/protocol-emulator-asic-competition/) · [V2 verification](results/v2.md) · [Reproduce the experiment](REPLAY.md)
+[Jane Street Protocol Emulator ASIC Competition](https://blog.janestreet.com/protocol-emulator-asic-competition/) · [V3 verification](experiments/v3_tx/asic.md) · [Reproduce the experiment](REPLAY.md)
 
 Two I²C programs read the same register. Both return `0x4C`, finish on the same cycle and report success. One releases the clock a tick late. How would a test catch it?
 
@@ -55,7 +55,7 @@ The first version of the firmware could mistake its own reset pulse for the devi
 
 ## Changing the data while the program runs
 
-For the first SPI programs we encoded every MOSI edge into the image. Sending another payload meant loading another program. A rolling sample register also lost the oldest bit on the ninth sample. V2 separates the stream of bytes from the schedule of edges.
+For the first SPI programs we encoded every MOSI edge into the image. Sending another payload meant loading another program. A rolling sample register also lost the oldest bit on the ninth sample. The streaming interface separates the stream of bytes from the schedule of edges.
 
 The [66-word controller](examples/spi_stream16.ew) uses the only counter for the number of bytes. It repeats this instruction sequence eight times inside the loop, once per bit.
 
@@ -71,7 +71,15 @@ toggle 2
 
 The two toggles mark the rising and falling SCK edges. With data ready, one bit takes 24 clocks. The last toggle leaves SCK low. That is where the program can safely pause to publish a received byte or wait for more TX data, provided the peripheral tolerates gaps. At 12 MHz, each buffered byte buys the host roughly 16 µs of shifting time. Slower service extends the low interval.
 
-The host can verify the full image before the first frame, then change the payload between frames without touching instruction memory. [The same routed wrapper](results/v2.md) sent and received two different 16-byte frames. For a long-running program, consuming a published byte refreshes the watchdog. The host must keep servicing it. A wedged host leaves the pins released after the watchdog expires.
+The host can verify the full image before the first frame, then change the payload between frames without touching instruction memory. [The routed V3 wrapper](experiments/v3_tx/asic.md) sent and received two different 16-byte frames. For a long-running program, consuming a published byte refreshes the watchdog. The host must keep servicing it. A wedged host leaves the pins released after the watchdog expires.
+
+### The byte that restarted the chip
+
+A second bug lived between the host and the running program. The host could legitimately see TX ready, then lose the race to HALT while the request crossed the synchronizer. We forced that ordering with a two-word program, `DELAY 2` followed by `HALT`. The header arrived one cycle late. V2 rejected it, but then treated the next two nibbles as commands. For example, sending `6 9 5` could restart the program and immediately stop it.
+
+We tried every possible byte, reloading the same image for each one. **56 of 256** restarted V2. In 32 cases the first nibble did it. In 24 more, the second did. V3 uses a two-bit counter to remember how many transfers belong to the byte, independently of engine state. **No byte restarted V3**, and the first deliberate STREAM worked all 256 times. The [comparison](experiments/v3_tx/) produced the same result on RTL and routed netlists. During normal SPI traffic, all 24 outputs and enables matched for 22,498 clocks.
+
+There is a cost. The engine cannot distinguish a lost payload from a delayed one. If the host loses its position it must reset and reload. We kept the 12 MHz target and the same electrical constraints. The tightest hold margin fell from about 136 ps to 31 ps.
 
 ### Switching sides of the bus
 
@@ -99,12 +107,12 @@ terminates both transfers, including any unfinished UART character.
 
 ## What the evidence supports
 
-[EdgeWeave V2](results/v2.md) passed all seven jobs in [one Tiny Tapeout run](https://github.com/shiventaparia/EdgeWeave/actions/runs/52092627488). The 8 × 4 CMOS5L layout passed ten prechecks, routing, antenna, DRC and LVS. The electrical audit rejects any reported fanout, capacitance or slew failure in any of the three corners. This mattered in practice. One antenna diode took a buffer from eight loads to nine despite a passing layout job. [Moving the loads and one mux](STREAMING.md#physical-placement) fixed the physical issues while keeping the limit at eight.
+[EdgeWeave V3](experiments/v3_tx/asic.md) passed all eight jobs in [the V3 implementation run](https://github.com/shiventaparia/EdgeWeave/actions/runs/52683086280), including the separate placement discovery pass. The 8 × 4 layout passed all ten prechecks with zero route DRC, antenna, Magic DRC and LVS errors. We verified 11,900 named placements against the repaired netlist. The [electrical audit](asic/check_routed.py) rejects any reported fanout, capacitance or slew failure in any corner.
 
-The extracted reports cover fast, typical and slow corners with nominal interconnect at 83.33 ns and 0.25 ns uncertainty. Worst setup slack is **0.0000 ns** with latch time borrowing. Worst hold slack is **+0.1361 ns**. There is no demonstrated positive setup margin. Functional gate simulations used cell models without delay annotation. The [PYNQ-Z2 lab](fpga/LAB.md) is a procedure for future hardware measurements. We have no physical board or silicon results to report.
+The extracted reports cover fast, typical and slow corners with nominal interconnect at 83.33 ns and 0.25 ns uncertainty. Worst setup slack is **0.0000 ns** with latch time borrowing. Worst hold slack is **+0.031021 ns**. There is no demonstrated positive setup margin. Functional gate simulations used cell models without delay annotation. The [PYNQ-Z2 lab](fpga/LAB.md) is a procedure for future hardware measurements. We have no physical board or silicon results to report.
 
 A host must reload after power loss. Open-drain buses need external pull-ups. The two-stage synchronizer adds latency, and one instruction stream shares its timing budget across lanes. A new protocol must fit the 256-word store and the available cycles between edges.
 
 ## Tools and AI disclosure
 
-We used AI assistance to develop and revise RTL, firmware, the assembler, tests, diagnostic scripts and documentation. The repository records the [failed attempts and their evidence](BUILD_HISTORY.md), including the checkers that rejected earlier designs. The [verification plan](VERIFICATION_PLAN.md) distinguishes software tests, RTL simulation, formal abstractions and extracted physical results. Code, RTL and documentation use [Apache-2.0](LICENSE).
+We used AI assistance to develop and revise RTL, firmware, the assembler, tests, diagnostic scripts and documentation. For V3, Codex helped implement the TX guard, extend the pin and formal tests, derive placements from the repaired netlist and review timing, DRC and LVS evidence. The repository records the [failed attempts and their evidence](BUILD_HISTORY.md), including the checkers that rejected earlier designs. The [verification plan](VERIFICATION_PLAN.md) distinguishes software tests, RTL simulation, formal abstractions and extracted physical results. Code, RTL and documentation use [Apache-2.0](LICENSE).

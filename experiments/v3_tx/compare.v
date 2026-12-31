@@ -5,8 +5,11 @@ module tt_um_edgeweave (
   input wire ena, clk, rst_n
 );
   wire [7:0] ref_out, ref_pads, ref_oe;
-  v2 baseline(ui_in, ref_out, uio_in, ref_pads, ref_oe, ena, clk, rst_n);
-  v3 candidate(ui_in, uo_out, uio_in, uio_out, uio_oe, ena, clk, rst_n);
+  // The routed top lists the pins in a different order from the RTL.
+  v2 baseline(.ui_in(ui_in), .uo_out(ref_out), .uio_in(uio_in),
+              .uio_out(ref_pads), .uio_oe(ref_oe), .ena(ena), .clk(clk), .rst_n(rst_n));
+  v3 candidate(.ui_in(ui_in), .uo_out(uo_out), .uio_in(uio_in),
+               .uio_out(uio_out), .uio_oe(uio_oe), .ena(ena), .clk(clk), .rst_n(rst_n));
 
   wire [23:0] observed = {uo_out, uio_out, uio_oe};
   wire [23:0] expected = {ref_out, ref_pads, ref_oe};

@@ -1,7 +1,7 @@
 # SPI ID and pixel lab
 
 Run `python peripherals.py` from the repository root with Python 3.10+
-and Icarus. See the [V2 routed results](results/v2.md). For the historical [Build 15 replay](results/build15.txt) use Icarus 13
+and Icarus. See the [V3 routed results](experiments/v3_tx/asic.md). For the historical [Build 15 replay](results/build15.txt) use Icarus 13
 and `--netlist /path/to/functional.v` with the functional IHP cell models
 and the routed wrapper concatenated as in the layout workflow. Timing
 checks are disabled in those models. The [physical report](BUILD_HISTORY.md)

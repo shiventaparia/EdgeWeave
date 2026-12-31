@@ -31,8 +31,21 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
 `else
   wire [23:0] op = mem[pc[ADDR_BITS-1:0]];
 `endif
-  wire request = req_s != h_ack;
-  wire tx_ready = streaming && busy && !tx_valid && parser==IDLE;
+  // A command-6 frame owns two further host transfers even if it is
+  // rejected, or halt() returns the engine parser to IDLE mid-byte.
+  reg [1:0] tx_tail;
+  wire host_strobe = req_s != h_ack;
+  wire discard_tx = tx_tail != 0 && parser != LOAD_TX;
+  wire request = host_strobe && !discard_tx;
+  wire tx_ready = streaming && busy && !tx_valid && parser==IDLE && tx_tail==0;
+
+  always @(posedge clk) begin
+    if (!rst_n) tx_tail <= 0;
+    else if (host_strobe) begin
+      if (tx_tail != 0) tx_tail <= tx_tail - 1'b1;
+      else if (parser == IDLE && h_data == 4'h6) tx_tail <= 2;
+    end
+  end
   assign samples = {tx_ready,rx_valid,rx_valid ? rx_byte : history};
   wire pop = request && parser==IDLE && h_data==7 && rx_valid;
   wire tx_bit = bits_left==0 ? tx_byte[7] : tx_shift[7];
@@ -207,8 +220,8 @@ module edgeweave #(parameter [23:0] WATCHDOG = 24'd1200000, parameter integer AD
       tx_byte<=0; tx_shift<=0; rx_byte<=0;
       budget<=0; wait_left<=0; halt(0);
     end else begin
+      h_ack <= req_s;
       if (request) begin
-        h_ack <= req_s;
         if (pop) rx_valid<=0;
         if (busy && streaming) begin
           if (parser==LOAD_TX) begin

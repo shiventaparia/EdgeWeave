@@ -13,7 +13,7 @@ runs:
       shell: bash
       run: |
         python3 asic/sync.py tt-template
-        sha256sum src/*.v
+        sha256sum -c asic/v3-inputs.sha256
         python3 - <<'PY'
         import json, pathlib
         cfg = json.loads(pathlib.Path("src/config.json").read_text())
@@ -23,7 +23,7 @@ runs:
         assert cfg["GRT_LAYER_ADJUSTMENTS"] == [0.30, 0.40, 0.30, 0.20]
         assert cfg["CTS_APPLY_NDR"] == "root_only"
         seeds = cfg["MANUAL_GLOBAL_PLACEMENTS"]
-        assert len(seeds) == len({tuple(p["location"]) for p in seeds.values()}) == 11893
+        assert len(seeds) == len({tuple(p["location"]) for p in seeds.values()}) == 11900
         assert sum(n.endswith(".drive_i") for n in seeds) == 768
         assert sum(n.endswith(".data_i") for n in seeds) == 384
         assert sum(n.endswith(".feedback_i") for n in seeds) == 384
