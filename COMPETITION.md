@@ -20,6 +20,12 @@ That trick has a cost. It uses two additional target pins, and a silent host can
 
 The two routed copies matched all 5,114 RTL samples in the delayed read. A separate RTL sweep exercised all 256 indices and response values. [Replay the experiment](I2C_PAIR.md) or run `python i2c_pair.py --inspect` with Python 3.10+ to check the saved capture.
 
+### Declining the read before it is too late
+
+We moved the wait one step earlier, before the target acknowledges the read address. The [107-word version](I2C_PAIR.md#declining-a-read-when-the-host-is-late) feeds two mailbox flags back into spare lanes. The host queues the entire reply before popping the register index. That distinction matters because TX ready can fall as soon as the host begins a byte. A half-written byte must never count as a reply.
+
+Our first deadline of 224 target clocks rejected a valid late response. The two chips start their timers at different points in the clock's low phase. With 256 target clocks, the last eligible observation succeeds. One clock later the target releases the lines, the controller sees a NACK and sends STOP, and the next transaction works without resetting either chip. The [deadline tests](I2C_PAIR.md#check-the-deadline) matched 69,203 samples between RTL and functional gates. This result depends on the tested clock rates, wiring and host command order.
+
 ## A smaller program with the same pin timing
 
 Our first register read used 242 of 256 words. Reading eight bits took eight copies of a six-instruction sequence. Replacing those 48 words with a counter, one copy and a loop saved 40 words. It also introduced a timing problem. Each loop instruction consumes a cycle.

@@ -1,6 +1,6 @@
 # EdgeWeave V3
 
-**Eight programmable pins, one instruction stream.** Give two copies of EdgeWeave different programs and they can talk to each other. One reads an I²C register. The other asks its host what to say, holds the clock low while it waits, then sends the answer.
+**Eight programmable pins, one instruction stream.** Give two copies of EdgeWeave different programs and they can talk to each other. One reads an I²C register. The other asks its host what to say. Firmware decides how long to wait and whether to decline a read if the host goes silent.
 
 [Competition write-up](COMPETITION.md) · [Instruction set and pinout](RTL_CHECKPOINT.md) · [Assembler](assemble.py) · [Examples](examples/) · [Verification record](experiments/v3_tx/asic.md) · [V2 archive](https://github.com/shiventaparia/EdgeWeave/tree/archive/v2)
 
@@ -10,13 +10,22 @@
 
 ## Watch two copies negotiate one byte
 
-The same two programs return `B5` and then `4C` for register `19`. Only the host response changes. At sample 3,726 the controller releases SCL. The target keeps it low for another 146 clocks. Both the RTL and the routed functional netlist reproduce this exchange.
+The same two programs return `B5` and then `4C` for register `19` without reloading. At sample 3,726 of the second read, the controller releases SCL. The 100-word target keeps it low until sample 3,872. The [captured signals](results/i2c-pair.csv) show which chip is pulling the wire low.
 
 ![Timing diagram of two simulated EdgeWeave chips showing the target holding SCL low for 12.17 microseconds](results/i2c-pair.svg)
 
-**Try it with Python 3.10+** using `python i2c_pair.py --inspect` from the repository root. It checks the saved pin capture and regenerates the chart in memory. With Icarus Verilog installed, `python i2c_pair.py` runs both chips. [Inspect the 100-word target, its local jumper and the failure cases](I2C_PAIR.md).
+**Try it with Python 3.10+** using `python i2c_pair.py --inspect` from the repository root. This checks the saved capture and regenerates the chart in memory. With Icarus Verilog installed, `python i2c_pair.py` simulates both chips.
 
-**What if the host never replies?** Run `python i2c_pair.py --bounded`. An [optional 107-word target](I2C_PAIR.md#declining-a-read-when-the-host-is-late) uses two extra flag connections to hold off the read acknowledgment until the host commits a byte. A missed deadline produces a NACK and STOP. The test retries without resetting either chip.
+### What if the host never replies?
+
+The controller can time out while the target still holds SCL low. Seven extra instructions let the target decline the read **before acknowledging the read address**. Both options use the same routed V3 design and a private lane 2 → 3 jumper for open-drain data.
+
+| Target firmware | Host sequence after reading the index | If the reply never arrives |
+| --- | --- | --- |
+| [Original · 100 words](examples/i2c_target.ew) | POP the index, then send TX | After the read ACK, the target can hold SCL until a host STOP or watchdog expiry. |
+| [Bounded · 107 words](I2C_PAIR.md#declining-a-read-when-the-host-is-late) | Queue the full TX byte, then POP to commit. Connect RX valid to lane 4 and TX ready to lane 5. | After 256 target clocks the target releases the lines. The controller sees a NACK and issues a bus STOP. |
+
+Run `python i2c_pair.py --bounded` for the recovery test. It covers a silent host, incomplete TX frames, a missing or premature POP, and replies on the last accepted clock and one clock later. **All seven cases recovered on the first retry without reset or reload.** [Wiring, timing and routed replay](I2C_PAIR.md#check-the-deadline).
 
 ## Architecture
 
@@ -56,7 +65,7 @@ The [race test](experiments/v3_tx/tb_late.v) resets and reloads the same short i
 
 | Firmware | Words | Test and observation |
 | --- | ---: | --- |
-| [I²C register target](I2C_PAIR.md) | 100 | Receives a register index and returns a live host byte. All 256 indices passed in RTL. Two routed chips matched 5,114 samples of the delayed read. |
+| [I²C register targets](I2C_PAIR.md) | 100 / 107 | Both serve a live host byte. The optional image bounds clock stretching while waiting for the reply. Each passed all 256 register indices in RTL. |
 | [Streaming SPI](examples/spi_stream16.ew) | 66 | Two 16-byte full-duplex frames from one load. The host deliberately delays reading a byte for 300 clocks. |
 | [SPI peripheral](PERIPHERALS.md) | 61 | Emulates a BME280 ID register. Accepts `D0` and replies `60` at three external clock rates. Rejects a wrong command and times out on a stopped clock. |
 | [SPI controller](bus_examples.py) / [sensor ID](peripherals.py) | 55 / 103 | Modes 0–3 with all 256 reply bytes per mode. A separate mode 0 program reads the simulated sensor. |
@@ -86,6 +95,9 @@ The fault is deliberate. The two correct implementations, a 242-word reference a
 Run from the repository root with Python 3.10+ and Icarus Verilog (`iverilog` and `vvp`). The Python demo scripts use the standard library. The examples use `python`. Substitute `python3` on Linux or macOS, or `py -3` on Windows if that selects Python 3.10 or newer. Keep both simulator commands on PATH in the same environment. For IHP cell models use the pinned Icarus 13 build.
 
 ```sh
+python i2c_pair.py --sweep
+python i2c_pair.py --bounded --sweep
+python i2c_pair.py --emit-bounded > bounded.ew
 python experiments/v3_tx/check.py --directed
 python stream.py
 python peripherals.py
@@ -93,7 +105,7 @@ python verify.py --demo --report edgeweave-trace.html
 python verify.py --parallel --all-replies
 ```
 
-The first command runs the V2 restart witness and compares both versions. `stream.py` checks all 768 program bytes and every bit of two SPI frames. `peripherals.py` exercises the peripheral, pixel and sensor demos. The final two commands build the timing viewer and test two buses sharing one instruction stream.
+The I²C sweeps vary the host delay from 0 to 159 controller clocks. The third command writes the optional assembly to `bounded.ew`. The TX comparison reproduces the V2 restart and checks recovery on V3. `stream.py` checks all 768 program bytes and every bit of two SPI frames. `peripherals.py` exercises the peripheral, pixel and sensor demos. The final two commands build the timing viewer and test two buses sharing one instruction stream.
 
 ### Send different data without changing firmware
 
@@ -112,13 +124,28 @@ For other lengths, generate a matching image with `python stream.py --emit N` (1
 
 ## Verification at 12 MHz
 
+### Firmware and logic
+
+| Check | Result |
+| --- | --- |
+| [Automated checks](https://github.com/shiventaparia/EdgeWeave/actions/workflows/ci.yml) | 56 Python tests, RTL regression, both 256-index sweeps, template parity, FPGA elaboration and control proofs with a negative control passed. |
+| [Original target replay](I2C_PAIR.md#reproduce-the-simulation) | Two copies of the functional netlist matched all **5,114** RTL samples of the delayed read. |
+| [Bounded target replay](I2C_PAIR.md#check-the-deadline) | **69,203** matching samples across the delayed read, seven deadline and fault cases and seven retries. Changing the wait by one clock in either direction failed the duration check. |
+
+Each paired replay compares the bus levels, both chips' drive enables and the target mailbox flags. The full register sweeps ran in RTL. The shorter replays used the verified netlist without delay annotation.
+
+### Physical design
+
+The [seven-job Tiny Tapeout run](https://github.com/shiventaparia/EdgeWeave/actions/runs/52956755184) built commit `38fbc68`. Both I²C targets were added afterward as firmware. The RTL, layout inputs and timing constraints are unchanged.
+
 | Check | Verified V3 result |
 | --- | --- |
 | Extracted timing at 83.33 ns | Worst setup **0.000 ns** with latch borrowing, worst hold **+0.031021 ns**. No positive setup margin demonstrated. |
 | Electrical limits | Zero slew, capacitance or fanout violations in fast, typical and slow corners |
 | Physical layout | Zero routing errors, antenna violations, critical disconnections, Magic DRC errors or LVS mismatches |
 | Tiny Tapeout | 10/10 prechecks, three empty KLayout DRC reports, gate-level reset and reload passed |
-| Functional routed simulation | SPI streaming, readback, sensor and pixel demos, address coverage and cycle-by-cycle I²C comparison passed without delay annotation |
+
+The [separate pin replay](https://github.com/shiventaparia/EdgeWeave/actions/runs/52974914160) also passed SPI streaming, readback, peripheral, sensor, pixel, 1-Wire, concurrent UART/SPI and 22,218 cycles of I²C comparison.
 
 [Source and artifact hashes](experiments/v3_tx/asic.md#verified-main-build) · [Test methodology](VERIFICATION_PLAN.md) · [Formal checks](STREAMING.md#formal-checks) · [Build history](BUILD_HISTORY.md)
 
