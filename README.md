@@ -6,7 +6,7 @@
 
 **IHP SG13CMOS5L · 8 × 4 tiles · 12 MHz · 256 × 24-bit program store**
 
-[Verified V3 layout and precheck](https://github.com/shiventaparia/EdgeWeave/actions/runs/52683086280) · [Tiny Tapeout package](https://github.com/shiventaparia/EdgeWeave/actions/runs/52683086280/artifacts/18218221209) · [Reproduce the TX comparison](experiments/v3_tx/). The root RTL and Tiny Tapeout project build V3 directly. [Five input hashes](asic/v3-inputs.sha256) tie the synthesis files, configuration and datasheet to that run.
+[Verified V3 build on main at 38fbc68](https://github.com/shiventaparia/EdgeWeave/actions/runs/52956755184) · [Tiny Tapeout package](https://github.com/shiventaparia/EdgeWeave/actions/runs/52956755184/artifacts/18330837022) · [Reproduce the TX comparison](experiments/v3_tx/). The root RTL and Tiny Tapeout project build V3 directly. [Five input hashes](asic/v3-inputs.sha256) tie the synthesis files, configuration and datasheet to that run.
 
 ```mermaid
 flowchart LR
@@ -107,7 +107,7 @@ For other lengths, generate a matching image with `python stream.py --emit N` (1
 | Tiny Tapeout | 10/10 prechecks, three empty KLayout DRC reports, gate-level reset and reload passed |
 | Functional routed simulation | SPI streaming, readback, sensor and pixel demos, address coverage and cycle-by-cycle I²C comparison passed without delay annotation |
 
-[Source and artifact hashes](experiments/v3_tx/asic.md#sha-256-receipts) · [Test methodology](VERIFICATION_PLAN.md) · [Formal checks](STREAMING.md#formal-checks) · [Build history](BUILD_HISTORY.md)
+[Source and artifact hashes](experiments/v3_tx/asic.md#verified-main-build) · [Test methodology](VERIFICATION_PLAN.md) · [Formal checks](STREAMING.md#formal-checks) · [Build history](BUILD_HISTORY.md)
 
 ## Build and inspect
 
