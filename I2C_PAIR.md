@@ -68,8 +68,44 @@ python3 -B i2c_pair.py --package tt_submission.zip --ihp-cells ew-models --expor
 
 The runner checks the SHA-256 of both models and the [V3 functional netlist](experiments/v3_tx/asic.md#verified-main-build). It compares all **5,114 controller-clock samples** of the delayed transaction across the two simulations. Each sample records the two bus levels, each chip's two bus enables and the target's TX-ready and RX-valid flags. The CSV stores identical consecutive samples as one row and a count. Separate [negative controls](test_i2c_pair.py) change the driver at ACK and shorten the stretch by one tick while leaving both bus levels intact.
 
+## Declining a read when the host is late
+
+The first target acknowledges the read before waiting for TX. If its host disappears, the controller times out and the target can hold SCL low until STOP from the host or the watchdog. The optional **107-word** image moves the wait to the low phase **before the read address ACK**. It can decline a request while the controller still has time to issue a normal bus STOP. Both images run on the same V3 netlist.
+
+Keep the private lane 2 to 3 jumper. On the target only, also connect `uo_out[6]` (RX valid) to lane 4 and `uo_out[7]` (TX ready) to lane 5. Leave these lanes as inputs. The [generator](i2c_pair.py) adds seven instructions to the 100-word target. Use a dedicated host and the following ordering for this variant.
+
+1. Start STREAM and wait for RX valid. Read both halves of the register index. **Leave the index pending.**
+2. When TX is ready, send `6` and both payload nibbles. Wait for each handshake to complete. Only then send POP (`7`). The falling RX-valid flag tells the firmware that the host committed its response.
+3. During the final address low phase, the target holds SCL and leaves SDA released. It waits at most 256 target clocks for RX valid to fall. A timeout releases both lines. If TX ready is still high after POP, firmware rejects the read. Otherwise it establishes the ACK on SDA, releases SCL, then shifts the queued byte.
+
+TX ready can fall while the host is still sending a byte. Its level alone cannot serve as the commit signal. Use both connections, one producer and the documented command order. A host that sends unrelated commands after a premature POP or miswires the feedback can defeat this check.
+
+### Check the deadline
+
+```sh
+python3 -B i2c_pair.py --emit-bounded > bounded.ew
+python3 -B assemble.py bounded.ew --host 3
+python3 -B i2c_pair.py --bounded --sweep
+python3 -B i2c_pair.py --bounded --package tt_submission.zip --ihp-cells ew-models
+```
+
+The assembler reminds you to use STREAM. The third command varies the host delay over 0–159 controller clocks and covers every register index in RTL. The fourth compares the shorter suite against the pinned functional gates. The original capture and `--inspect` still describe the 100-word program.
+
+| Target host behavior | Controller / target status | Bus observation |
+| --- | --- | --- |
+| Silent, header only, one data nibble, or completed TX without POP | 8 / 2 | Four cases. Target pulls SCL low for 256 target clocks, then releases it. NACK and STOP. |
+| POP with no byte queued | 8 / 8 | NACK and STOP |
+| POP observed on target WAIT observation 256 | 1 / 1 | ACK, data `4C`, controller NACK and STOP |
+| POP observed one target clock later | 8 / 2 | NACK and STOP |
+
+The [bench](sim/tb_i2c_pair.v) launches the POP request 250 or 251 target clocks after the first falling target clock edge with its SCL driver enabled. The host handshake and flag synchronization consume the other six clocks. On a failure the monitor checks that **both** endpoints release SDA at the read ACK and that the controller generates a STOP. Only then does the host finish any known pending TX nibbles and drain a retained index. If framing is uncertain, reset and reload instead.
+
+Each of the seven cases is followed by a successful retry without reset or reload. The delayed reference transfer, seven cases and seven retries matched across **69,203 samples** in RTL and functional gate simulation. Changing the wait by one tick in either direction failed the duration check. Removing the TX-ready test broke the early-POP case.
+
+The controller also uses 256 observations, but its timer starts later, when it releases SCL. The target starts counting during the controller's low phase. An earlier 224-clock target budget rejected a valid late host response in the sweep. The 256-clock choice accommodates the simulated clock rates and host delays. Recheck that relationship for a different controller or clock ratio.
+
 ## Limits
 
-This is a single-register, single-byte read on a dedicated bus. Arm the target while idle. The initial START wait is 2,400 target clocks and most edge waits are 512. The controller allows 256 observations for SCL to rise. A host that misses that window can leave the target waiting for TX after the controller has given up. Stop the target explicitly or allow its watchdog to expire. If a host frame is incomplete, follow the [TX recovery rules](STREAMING.md#host-interface).
+This is a single-register, single-byte read on a dedicated bus. Arm the target while idle. The initial START wait is 2,400 target clocks and most edge waits are 512. The controller allows 256 observations for SCL to rise. With the original target a host that misses that window can leave the target waiting for TX after the controller has given up. Stop the target explicitly or allow its watchdog to expire. If a host frame is incomplete, follow the [TX recovery rules](STREAMING.md#host-interface).
 
 The controller and target clock periods are 83.334 ns and 83.500 ns respectively. This exercises drifting phase in digital simulation. Timing through the jumper, pad delays, rise times, metastability and real host latency need bench measurements. The functional netlist replay has no delay annotation. There is no claim of general I²C compliance or measured hardware behavior.

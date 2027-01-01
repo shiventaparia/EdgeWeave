@@ -35,8 +35,31 @@ def routed(directory, package, models):
     return design
 
 
-def run(directory, sweep=False, netlist=None):
-    target = assemble(TARGET.read_text(encoding="utf-8"))
+def bounded_source():
+    """Make the host commit its reply before we ACK the read address."""
+    source = TARGET.read_text(encoding="utf-8")
+    # UO6 -> UIO4 carries RX_VALID. UO7 -> UIO5 carries TX_READY.
+    # Check the initial levels too, so a stuck-low flag cannot imply success.
+    edits = {
+        "publish\n": "publish\nwait 4,1,16\n",
+        "read_ack:\n": """read_ack:
+# Hold only SCL. A WAIT timeout releases both pins without sending ACK.
+drive 2,0
+wait 4,0,256
+jpin 5,1,reject
+drive 3,0
+delay 5
+""",
+    }
+    for anchor, replacement in edits.items():
+        if source.count(anchor) != 1:
+            raise ValueError(f"expected one firmware anchor {anchor!r}")
+        source = source.replace(anchor, replacement)
+    return "wait 5,1,16\n" + source
+
+
+def run(directory, sweep=False, netlist=None, *, bounded=False):
+    target = assemble(bounded_source() if bounded else TARGET.read_text(encoding="utf-8"))
     programs = [target, assemble(i2c_write_read(0x52, 0x19)),
                 assemble(i2c_write_read(0x53, 0x19)), assemble(i2c_write_read(0x52, 0xe7))]
     if sweep:
@@ -45,9 +68,13 @@ def run(directory, sweep=False, netlist=None):
     (directory / "pair.hex").write_text("".join(f"{w:06x}\n" for w in words), encoding="ascii")
     print(f"Target {len(target)} words, controller {len(programs[1])} words", flush=True)
     simulate(directory, "tb_i2c_pair", f"-DWORDS={len(words)}",
-             f"-DSWEEP={256 if sweep else 0}", netlist=netlist)
+             f"-DSWEEP={256 if sweep else 0}", f"-DBOUNDED={int(bounded)}", netlist=netlist)
     rows = (directory / "pins.txt").read_text(encoding="ascii").splitlines()
-    describe(rows)
+    if bounded:
+        if not rows or any(len(row) != 8 or set(row) - {"0", "1"} for row in rows):
+            raise ValueError("invalid bounded trace")
+    else:
+        describe(rows)
     return rows
 
 
@@ -63,12 +90,18 @@ def main():
     parser.add_argument("--sweep", action="store_true", help="also test all 256 indices in RTL")
     parser.add_argument("--package", type=Path, help="also replay the short tests on a V3 TT ZIP")
     parser.add_argument("--ihp-cells", type=Path, help="directory of IHP UDP and standard-cell models")
-    parser.add_argument("--inspect", action="store_true", help="check the saved pin capture without Icarus")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--inspect", action="store_true", help="check the saved pin capture without Icarus")
+    mode.add_argument("--bounded", action="store_true", help="test the target with a reply deadline")
+    mode.add_argument("--emit-bounded", action="store_true", help="print the optional target assembly")
     parser.add_argument("--export", type=Path, help="save matching RTL and gate traces to a new folder")
     args = parser.parse_args()
-    if args.inspect:
+    if args.inspect or args.emit_bounded:
         if args.sweep or args.package or args.ihp_cells or args.export:
-            parser.error("--inspect reads the saved trace only")
+            parser.error("inspection and assembly output do not run simulations")
+        if args.emit_bounded:
+            print(bounded_source(), end="")
+            return
         rows = expand(CAPTURE.read_text(encoding="ascii"))
         describe(rows)
         if waveform(rows) != CAPTURE.with_suffix(".svg").read_text(encoding="utf-8"):
@@ -77,16 +110,16 @@ def main():
         return
     if bool(args.package) != bool(args.ihp_cells):
         parser.error("provide --package and --ihp-cells together")
-    if args.export and (not args.package or args.export.exists()):
-        parser.error("--export requires --package and a new directory")
+    if args.export and (args.bounded or not args.package or args.export.exists()):
+        parser.error("--export requires the original demo, --package and a new directory")
     with TemporaryDirectory(prefix="ew-i2c-pair-") as folder:
         directory = Path(folder)
-        rows = run(directory, args.sweep)
-        if rows != expand(CAPTURE.read_text(encoding="ascii")):
+        rows = run(directory, args.sweep, bounded=args.bounded)
+        if not args.bounded and rows != expand(CAPTURE.read_text(encoding="ascii")):
             raise ValueError("RTL differs from the saved two-chip capture")
         if args.package:
             design = routed(directory, args.package, args.ihp_cells)
-            gates = run(directory, netlist=design)
+            gates = run(directory, netlist=design, bounded=args.bounded)
             if rows != gates:
                 raise ValueError("routed pin replay differs from RTL")
             print(f"PASS two routed wrappers match {len(rows)} RTL samples")
