@@ -16,6 +16,8 @@ The same two programs return `B5` and then `4C` for register `19`. Only the host
 
 **Try it with Python 3.10+** using `python i2c_pair.py --inspect` from the repository root. It checks the saved pin capture and regenerates the chart in memory. With Icarus Verilog installed, `python i2c_pair.py` runs both chips. [Inspect the 100-word target, its local jumper and the failure cases](I2C_PAIR.md).
 
+**What if the host never replies?** Run `python i2c_pair.py --bounded`. An [optional 107-word target](I2C_PAIR.md#declining-a-read-when-the-host-is-late) uses two extra flag connections to hold off the read acknowledgment until the host commits a byte. A missed deadline produces a NACK and STOP. The test retries without resetting either chip.
+
 ## Architecture
 
 ```mermaid

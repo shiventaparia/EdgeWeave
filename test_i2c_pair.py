@@ -1,12 +1,13 @@
 """Negative controls for the saved two-chip capture and its replay."""
 from pathlib import Path
+import hashlib
 from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 from unittest.mock import patch
 
 from assemble import assemble
-from i2c_pair import CAPTURE, TARGET, routed
+from i2c_pair import CAPTURE, TARGET, bounded_source, routed
 from pair_trace import audit, compress, expand, waveform
 
 
@@ -20,6 +21,19 @@ class PairTests(unittest.TestCase):
         self.assertEqual(compress(self.rows), self.data)
         self.assertEqual(audit(self.rows), (3726, 3872))
         self.assertEqual(waveform(self.rows), CAPTURE.with_suffix(".svg").read_text(encoding="utf-8"))
+
+    def test_firmware_images(self):
+        # A label added to the original target must not change the shipped image.
+        for source, length, digest in (
+            (TARGET.read_text(encoding="utf-8"), 100,
+             "9b5d66a1b266d0777a49210c0c62b8d520851a67c857d0b714a8a186a10dc9bd"),
+            (bounded_source(), 107,
+             "1a8844b3e574ac78870aca2b5e4f72d0be0ac7e2334a08aeff8f172bf31d9854"),
+        ):
+            words = assemble(source)
+            self.assertEqual(len(words), length)
+            data = b"".join(word.to_bytes(3, "big") for word in words)
+            self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
 
     def test_hidden_drive(self):
         # Both pulling SDA low at ACK gives exactly the same decoded bus.
