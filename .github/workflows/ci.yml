@@ -22,6 +22,8 @@ jobs:
         run: iverilog -B "$IVL_BASE" -g2012 -tnull -s selftest -s sensor rtl/*.v fpga/selftest.v fpga/sensor.v
       - name: Run full RTL suite
         run: python3 -B verify.py
+      - name: Replay both I2C roles and sweep all 256 register indices
+        run: python3 -B i2c_pair.py --sweep
   formal:
     runs-on: ubuntu-26.04
     timeout-minutes: 15

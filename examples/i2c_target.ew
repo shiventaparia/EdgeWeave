@@ -1,0 +1,119 @@
+# One register read at 7-bit address 0x52. STREAM with OD mask 03.
+# SDA = 0, SCL = 1. Local jumper from TX staging output 2 to input 3.
+# Arm on an idle bus just before START. Wait for SDA to fall with SCL high.
+wait 1,1,512
+wait 0,1,512
+wait 0,0,2400
+jpin 1,0,reject
+wait 1,0,512
+
+# Expect A4, MSB first. A mismatch leaves SDA released at ACK.
+wait 1,1,512
+jpin 0,0,reject
+wait 1,0,512
+wait 1,1,512
+jpin 0,1,reject
+wait 1,0,512
+wait 1,1,512
+jpin 0,0,reject
+wait 1,0,512
+wait 1,1,512
+jpin 0,1,reject
+wait 1,0,512
+wait 1,1,512
+jpin 0,1,reject
+wait 1,0,512
+wait 1,1,512
+jpin 0,0,reject
+wait 1,0,512
+wait 1,1,512
+jpin 0,1,reject
+wait 1,0,512
+wait 1,1,512
+jpin 0,1,reject
+wait 1,0,512
+drive 1,0
+wait 1,1,512
+wait 1,0,512
+drive 0,0
+
+# Receive the register number. Publish it to the host during ACK.
+count 8
+index_bit:
+wait 1,1,512
+sample 0
+wait 1,0,512
+loop index_bit
+drive 1,0
+publish
+wait 1,1,512
+wait 1,0,512
+drive 0,0
+
+# Repeated START, then A5.
+wait 0,1,512
+wait 1,1,512
+wait 0,0,512
+jpin 1,0,reject
+wait 1,0,512
+wait 1,1,512
+jpin 0,0,reject
+wait 1,0,512
+wait 1,1,512
+jpin 0,1,reject
+wait 1,0,512
+wait 1,1,512
+jpin 0,0,reject
+wait 1,0,512
+wait 1,1,512
+jpin 0,1,reject
+wait 1,0,512
+wait 1,1,512
+jpin 0,1,reject
+wait 1,0,512
+wait 1,1,512
+jpin 0,0,reject
+wait 1,0,512
+wait 1,1,512
+jpin 0,1,reject
+wait 1,0,512
+wait 1,1,512
+jpin 0,0,reject
+wait 1,0,512
+drive 1,0
+wait 1,1,512
+wait 1,0,512
+
+# Stretch SCL during the low phase. The first shift stalls until TX
+# has data. Subsequent shifts use the remaining seven bits of that byte.
+count 8
+reply_bit:
+drive 2,0
+shiftout 2
+delay 2
+jpin 3,1,release
+drive 3,0
+delay 5
+drive 1,0
+jmp edge
+release:
+drive 2,0
+delay 5
+drive 0,0
+edge:
+wait 1,1,512
+wait 1,0,512
+loop reply_bit
+
+# Expect the controller's NACK, then SDA rising while SCL is high.
+drive 0,0
+wait 1,1,512
+jpin 0,0,reject
+wait 1,0,512
+wait 0,0,512
+wait 1,1,512
+wait 0,1,512
+jpin 1,0,reject
+halt
+reject:
+halt 1

@@ -2,6 +2,10 @@
 
 [IHP store comparison](asic/STORE.md#reproduce-the-functional-comparison) | [V3 physical verification](experiments/v3_tx/asic.md) | [Previous layouts](BUILD_HISTORY.md)
 
+## Two independent I²C endpoints
+
+The [paired replay](I2C_PAIR.md) runs the controller and register target as two instances of the same wrapper, first in RTL and then with the pinned V3 functional netlist. The target clock drifts relative to the controller clock. The [monitor](pair_trace.py) checks bus levels against both sets of driver enables and verifies which endpoint owns SDA at each sampled bit. The [negative controls](test_i2c_pair.py) leave the bus unchanged while altering ownership or stretching. Run `python i2c_pair.py --sweep` for all 256 register indices in RTL or `python i2c_pair.py --inspect` to audit the delayed read saved from the gate replay.
+
 ## V3 recovery and compatibility
 
 [The comparison bench](experiments/v3_tx/tb_late.v) resets and reloads the engine for each byte. It launches TX while running and checks for HALT one clock before the header acknowledgment. A restart is counted once per byte if busy goes high after either payload nibble. The test checks that V3 keeps the original image and can start it again on the first real STREAM. The [pin comparator](experiments/v3_tx/compare.v) separately compares valid traffic on all 24 output and enable bits. The two tests run on RTL and can also run on [paired routed netlists](experiments/v3_tx/).

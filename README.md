@@ -1,12 +1,22 @@
 # EdgeWeave V3
 
-**Eight programmable pins, one instruction stream.** Load a 66-word program once and exchange two different 16-byte SPI frames. Reload the chip to emulate a sensor, drive an addressable LED or run UART and SPI on the same clock schedule.
+**Eight programmable pins, one instruction stream.** Give two copies of EdgeWeave different programs and they can talk to each other. One reads an I²C register. The other asks its host what to say, holds the clock low while it waits, then sends the answer.
 
 [Competition write-up](COMPETITION.md) · [Instruction set and pinout](RTL_CHECKPOINT.md) · [Assembler](assemble.py) · [Examples](examples/) · [Verification record](experiments/v3_tx/asic.md) · [V2 archive](https://github.com/shiventaparia/EdgeWeave/tree/archive/v2)
 
 **IHP SG13CMOS5L · 8 × 4 tiles · 12 MHz · 256 × 24-bit program store**
 
 [Verified V3 build on main at 38fbc68](https://github.com/shiventaparia/EdgeWeave/actions/runs/52956755184) · [Tiny Tapeout package](https://github.com/shiventaparia/EdgeWeave/actions/runs/52956755184/artifacts/18330837022) · [Reproduce the TX comparison](experiments/v3_tx/). The root RTL and Tiny Tapeout project build V3 directly. [Five input hashes](asic/v3-inputs.sha256) tie the synthesis files, configuration and datasheet to that run.
+
+## Watch two copies negotiate one byte
+
+The same two programs return `B5` and then `4C` for register `19`. Only the host response changes. At sample 3,726 the controller releases SCL. The target keeps it low for another 146 clocks. Both the RTL and the routed functional netlist reproduce this exchange.
+
+![Timing diagram of two simulated EdgeWeave chips showing the target holding SCL low for 12.17 microseconds](results/i2c-pair.svg)
+
+**Try it with Python 3.10+** using `python i2c_pair.py --inspect` from the repository root. It checks the saved pin capture and regenerates the chart in memory. With Icarus Verilog installed, `python i2c_pair.py` runs both chips. [Inspect the 100-word target, its local jumper and the failure cases](I2C_PAIR.md).
+
+## Architecture
 
 ```mermaid
 flowchart LR
@@ -44,6 +54,7 @@ The [race test](experiments/v3_tx/tb_late.v) resets and reloads the same short i
 
 | Firmware | Words | Test and observation |
 | --- | ---: | --- |
+| [I²C register target](I2C_PAIR.md) | 100 | Receives a register index and returns a live host byte. All 256 indices passed in RTL. Two routed chips matched 5,114 samples of the delayed read. |
 | [Streaming SPI](examples/spi_stream16.ew) | 66 | Two 16-byte full-duplex frames from one load. The host deliberately delays reading a byte for 300 clocks. |
 | [SPI peripheral](PERIPHERALS.md) | 61 | Emulates a BME280 ID register. Accepts `D0` and replies `60` at three external clock rates. Rejects a wrong command and times out on a stopped clock. |
 | [SPI controller](bus_examples.py) / [sensor ID](peripherals.py) | 55 / 103 | Modes 0–3 with all 256 reply bytes per mode. A separate mode 0 program reads the simulated sensor. |
@@ -54,7 +65,7 @@ The [race test](experiments/v3_tx/tb_late.v) resets and reloads the same short i
 | [PS/2 receiver](examples/ps2_rx.ew) | 27 | Tracks parity in the instruction address. Tests 256 payloads and all 11 single-bit flips of one frame. |
 | [1-Wire controller](ONEWIRE.md) | 81 | Reuses the UART pin in open-drain mode. Tests presence, command writes, 256 reply values and recovery. |
 
-The table combines RTL and routed tests. [See which programs ran on the routed netlist](experiments/v3_tx/asic.md#physical-and-functional-evidence).
+The table combines RTL and routed tests. See the [original routed checks](experiments/v3_tx/asic.md#physical-and-functional-evidence) and the [post-layout I²C replay](I2C_PAIR.md#reproduce-the-simulation).
 
 ## The right byte hid a timing bug
 
