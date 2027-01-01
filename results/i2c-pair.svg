@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="426" viewBox="0 0 1060 426">
+<title>EdgeWeave V3 I2C clock stretch, simulated at the pins</title>
+<desc>The target holds SCL low for 146 clocks after the controller releases it.</desc>
+<rect width="1060" height="426" rx="14" fill="#0c1b2a"/>
+<g font-family="DejaVu Sans, sans-serif">
+<text x="30" y="44" font-size="26" fill="#f4f8fa" text-anchor="start" font-weight="700">Who holds the clock low?</text>
+<text x="1020" y="43" font-size="16" fill="#91a9c1" text-anchor="end" font-weight="700">I²C   /   SIMULATED PINS</text>
+<rect x="502.81" y="96" width="244.38" height="246" fill="#3b3326"/>
+<text x="625.0" y="81" font-size="18" fill="#ffcc76" text-anchor="middle" font-weight="700">146 clocks  ·  12.17 µs</text>
+<path d="M502.81 90V350" stroke="#edb45e" stroke-dasharray="4 4"/>
+<text x="502.81" y="371" font-size="16" fill="#ffcc76" text-anchor="middle" font-weight="400">3726</text>
+<path d="M747.19 90V350" stroke="#edb45e" stroke-dasharray="4 4"/>
+<text x="747.19" y="371" font-size="16" fill="#ffcc76" text-anchor="middle" font-weight="400">3872</text>
+<text x="30" y="130" font-size="18" fill="#76bcff" text-anchor="start" font-weight="700">Controller SCL</text>
+<path d="M235 110H1015M235 140H1015" stroke="#354355"/>
+<path d="M235 140H293.58V110H392.34V140H502.81V110H844.27V140H953.07V110H1015" stroke="#76bcff" fill="none" stroke-width="3"/>
+<text x="30" y="192" font-size="18" fill="#ffcc76" text-anchor="start" font-weight="700">Target SCL</text>
+<path d="M235 172H1015M235 202H1015" stroke="#354355"/>
+<path d="M235 172H399.03V202H747.19V172H852.64V202H871.05V172H1015" stroke="#ffcc76" fill="none" stroke-width="3"/>
+<text x="30" y="254" font-size="18" fill="#50dec3" text-anchor="start" font-weight="700">Bus SCL</text>
+<path d="M235 234H1015M235 264H1015" stroke="#354355"/>
+<path d="M235 264H293.58V234H392.34V264H747.19V234H844.27V264H953.07V234H1015" stroke="#50dec3" fill="none" stroke-width="3"/>
+<text x="30" y="316" font-size="18" fill="#c5adff" text-anchor="start" font-weight="700">Bus SDA</text>
+<path d="M235 296H1015M235 326H1015" stroke="#354355"/>
+<path d="M235 326H399.03V296H737.15V326H852.64V296H1015" stroke="#c5adff" fill="none" stroke-width="3"/>
+<text x="30" y="406" font-size="16" fill="#c2d3e3" text-anchor="start" font-weight="400">In the top two traces, high means released and low means pulling down.</text>
+<text x="1020" y="406" font-size="16" fill="#91a9c1" text-anchor="end" font-weight="400">Sample index at 12 MHz</text>
+</g>
+</svg>

@@ -6,6 +6,20 @@ Two I²C programs read the same register. Both return `0x4C`, finish on the same
 
 We built EdgeWeave to let software decide exactly when eight pins drive, release and sample a bus. That makes the timing of a program part of its observable behavior. A decoder that checks only the returned byte misses a change a real peripheral can see.
 
+## What if the other end runs EdgeWeave too?
+
+After layout we replaced the simulated I²C device with a second copy of the same routed design. We loaded the existing 202-word controller into one copy and a new [100-word target](examples/i2c_target.ew) into the other. They share two open-drain wires and run on slightly different clocks. The testbench hosts have no connection to the bus drivers.
+
+The controller asks for register `19`. The target publishes that number to its host. The host answers `B5` on the first read and `4C` on the next, without changing either program. On the second read we deliberately make the host late.
+
+![Controller releases SCL before the target, stretching the low phase by 146 clocks](results/i2c-pair.svg)
+
+The target turns a stalled instruction into clock stretching. It pulls SCL low and executes `shiftout`. If the mailbox is empty the instruction stalls, preserving the pin enables. When the byte arrives, a [short local jumper](I2C_PAIR.md#why-a-jumper) lets firmware turn each push-pull bit into either a pull-down or a release on SDA. The controller sees SCL rise only when the target has prepared the bit.
+
+That trick has a cost. It uses two additional target pins, and a silent host can outlast the controller's timeout. In the fault test the controller releases its pins, yet SCL stays low until the target host sends STOP. Checking the bus alone would miss which side had recovered.
+
+The two routed copies matched all 5,114 RTL samples in the delayed read. A separate RTL sweep exercised all 256 indices and response values. [Replay the experiment](I2C_PAIR.md) or run `python i2c_pair.py --inspect` with Python 3.10+ to check the saved capture.
+
 ## A smaller program with the same pin timing
 
 Our first register read used 242 of 256 words. Reading eight bits took eight copies of a six-instruction sequence. Replacing those 48 words with a counter, one copy and a loop saved 40 words. It also introduced a timing problem. Each loop instruction consumes a cycle.
@@ -51,7 +65,7 @@ PS/2 exposed a useful trick. The rolling sample register holds exactly one byte.
 
 We left the RTL, constraints and physical implementation alone and wrote an 81-word 1-Wire image. One Tiny Tapeout wrapper sends a UART frame on lane 0, then the host changes that same lane to open drain and reloads it for a timed reset, presence exchange, two command writes and a byte read. The RTL regression checks all 256 reply bytes with varied target timing, then forces a missing device, a stuck-low line and a stuck presence pulse. The same loaded image recovers on a clean retry.
 
-The first version of the firmware could mistake its own reset pulse for the device’s presence: the input synchronizer had not yet seen the released line. A second deliberate error sampled too early without changing the slot length. The [pin-level bench](sim/tb_onewire.v) rejects both. Run `python verify.py --onewire` for the fast replay. The quick six-byte demo and fault recovery also passed functional gate simulation on the [checksum-verified build #15 netlist](ONEWIRE.md#replaying-the-routed-build), without delay annotation or a fresh layout. This is digital verification of a single transaction, not a thermometer driver or hardware interoperability result.
+The first version of the firmware could mistake its own reset pulse for the device’s presence because the input synchronizer had yet to see the released line. A second deliberate error sampled too early without changing the slot length. The [pin-level bench](sim/tb_onewire.v) rejects both. Run `python verify.py --onewire` for the fast replay. The six-byte demo and fault recovery also passed the [V3 routed pin replay](https://github.com/shiventaparia/EdgeWeave/actions/runs/52974914160). This covers a single transaction in digital simulation. Interoperability with a real thermometer remains untested.
 
 ## Changing the data while the program runs
 
@@ -107,7 +121,7 @@ terminates both transfers, including any unfinished UART character.
 
 ## What the evidence supports
 
-[EdgeWeave V3](experiments/v3_tx/asic.md) passed all eight jobs in [the V3 implementation run](https://github.com/shiventaparia/EdgeWeave/actions/runs/52683086280), including the separate placement discovery pass. The 8 × 4 layout passed all ten prechecks with zero route DRC, antenna, Magic DRC and LVS errors. We verified 11,900 named placements against the repaired netlist. The [electrical audit](asic/check_routed.py) rejects any reported fanout, capacitance or slew failure in any corner.
+[EdgeWeave V3](experiments/v3_tx/asic.md#verified-main-build) passed all seven jobs in [the main layout run at 38fbc68](https://github.com/shiventaparia/EdgeWeave/actions/runs/52956755184). The 8 × 4 layout passed all ten prechecks with zero route DRC, antenna, Magic DRC and LVS errors. We verified 11,900 named placements against the repaired netlist. The [electrical audit](asic/check_routed.py) rejects any reported fanout, capacitance or slew failure in any corner. The two-chip I²C experiment uses that same routed netlist with new firmware and a separate testbench.
 
 The extracted reports cover fast, typical and slow corners with nominal interconnect at 83.33 ns and 0.25 ns uncertainty. Worst setup slack is **0.0000 ns** with latch time borrowing. Worst hold slack is **+0.031021 ns**. There is no demonstrated positive setup margin. Functional gate simulations used cell models without delay annotation. The [PYNQ-Z2 lab](fpga/LAB.md) is a procedure for future hardware measurements. We have no physical board or silicon results to report.
 
@@ -115,4 +129,4 @@ A host must reload after power loss. Open-drain buses need external pull-ups. Th
 
 ## Tools and AI disclosure
 
-We used AI assistance to develop and revise RTL, firmware, the assembler, tests, diagnostic scripts and documentation. For V3, Codex helped implement the TX guard, extend the pin and formal tests, derive placements from the repaired netlist and review timing, DRC and LVS evidence. The repository records the [failed attempts and their evidence](BUILD_HISTORY.md), including the checkers that rejected earlier designs. The [verification plan](VERIFICATION_PLAN.md) distinguishes software tests, RTL simulation, formal abstractions and extracted physical results. Code, RTL and documentation use [Apache-2.0](LICENSE).
+We used AI assistance to develop and revise RTL, firmware, the assembler, tests, diagnostic scripts and documentation. For V3, Codex helped implement the TX guard, extend the pin and formal tests, derive placements from the repaired netlist and review timing, DRC and LVS evidence. Codex also wrote the I²C target firmware, two-chip testbench, trace checks and plot generator, and ran the comparison against the routed design. The repository records the [failed attempts and their evidence](BUILD_HISTORY.md), including the checkers that rejected earlier designs. The [verification plan](VERIFICATION_PLAN.md) distinguishes software tests, RTL simulation, formal abstractions and extracted physical results. Code, RTL and documentation use [Apache-2.0](LICENSE).

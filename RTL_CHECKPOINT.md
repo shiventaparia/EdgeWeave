@@ -110,7 +110,8 @@ Undefined opcodes and fetching past the committed image halt with status 5. The 
 | --- | --- | --- | --- | --- | --- |
 | UART | TX or RX | | | | `00` |
 | SPI | MOSI | MISO | SCK | CSn | `00` |
-| I²C | SDA | SCL | | | `03` |
+| I²C controller | SDA | SCL | | | `03` |
+| [I²C register target](I2C_PAIR.md) | SDA | SCL | TX staging output | Jumper from lane 2 | `03` |
 | PS/2 | DATA | CLK | | | `03` |
 
 The programs assume a nominal 12 MHz clock. UART uses 104 clocks/bit (about 115,385 baud) and SPI uses 24 clocks/bit (500 kHz). I²C adds variable time for target stretching and instruction overhead. [Verification details](VERIFICATION_PLAN.md)
