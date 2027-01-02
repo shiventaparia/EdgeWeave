@@ -20,19 +20,25 @@ CELLS = {
 }
 
 
-def routed(directory, package, models):
+def ihp_models(models):
+    """Load the pinned functional cell models for wrapper replay."""
     parts = [b"`define FUNCTIONAL\n`define SIM"]
     for kind, expected in CELLS.items():
         data = (models / f"sg13cmos5l_{kind}.v").read_bytes().replace(b"\r\n", b"\n")
         if hashlib.sha256(data).hexdigest() != expected:
             raise ValueError(f"unexpected {kind} model")
         parts.append(data)
+    return b"\n".join(parts)
+
+
+def routed(directory, package, models):
+    cells = ihp_models(models)
     with ZipFile(package) as z:
         netlist = z.read("tt_submission/tt_um_edgeweave.v")
     if hashlib.sha256(netlist).hexdigest() != NETLIST:
         raise ValueError("expected the verified V3 functional netlist")
     design = directory / "design.v"
-    design.write_bytes(b"\n".join([*parts, netlist]))
+    design.write_bytes(cells + b"\n" + netlist)
     return design
 
 

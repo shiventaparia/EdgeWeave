@@ -5,104 +5,8 @@ import unittest
 
 from assemble import assemble
 from examples.tt_demo_spi16 import SPI_STREAM16_WORDS, run_demo
-from isa_model import EdgeWeaveModel
+from tt_replay import FakeDemoBoard
 import tt_host
-
-
-class _Port:
-    def __init__(self, on_write=None, on_read=None, value=0):
-        self._value = value
-        self._on_write = on_write
-        self._on_read = on_read
-
-    @property
-    def value(self):
-        return self._on_read() if self._on_read else self._value
-
-    @value.setter
-    def value(self, v):
-        self._value = v & 0xFF
-        if self._on_write:
-            self._on_write(self._value)
-
-
-class _FakeProject:
-    def __init__(self):
-        self.enabled = False
-
-    def enable(self):
-        self.enabled = True
-
-
-class _FakeShuttle:
-    def __init__(self):
-        self.tt_um_edgeweave = _FakeProject()
-
-
-class FakeDemoBoard:
-    """Simulates DemoBoard wired to EdgeWeaveModel + a simple SPI mode-0 responder."""
-
-    def __init__(self, drop_ack=False):
-        self.model = EdgeWeaveModel()
-        self.shuttle = _FakeShuttle()
-        self.mode = None
-        self.clock_freq = None
-        self.rst_n = 1
-        self.drop_ack = drop_ack
-        self.reset_events = []
-        self._miso = 0
-        self._prev_sck = 0
-        self._shift = 0
-        self._bit = 0
-        self.ui_in = _Port(on_write=self._on_ui_write)
-        self.uo_out = _Port(on_read=self._on_uo_read)
-        self.uio_oe_pico = _Port()
-        self._tick()
-
-    def clock_project_PWM(self, freq):
-        self.clock_freq = freq
-
-    def reset_project(self, put_in_reset):
-        self.rst_n = 0 if put_in_reset else 1
-        self.reset_events.append((bool(put_in_reset), self.ui_in._value))
-        for _ in range(8):
-            self._tick()
-
-    def _tick(self):
-        out = self.model.step(
-            rst_n=self.rst_n,
-            h_data=self.ui_in._value & 0xF,
-            h_req=(self.ui_in._value >> 4) & 1,
-            pad_in=(self._miso << 1),
-        )
-        # Mode-0 SPI loopback returning tx ^ 0xA5 on the next byte.
-        if (out.pad_oe & 0x08) and not (out.pad_out & 0x08):
-            sck = (out.pad_out >> 2) & 1
-            mosi = out.pad_out & 1
-            if sck and not self._prev_sck:
-                self._shift = ((self._shift << 1) | mosi) & 0xFF
-                self._bit = (self._bit + 1) % 8
-            elif not sck and self._prev_sck:
-                # Present inverted MOSI stream (tx ^ 0xA5) MSB first.
-                pass
-            self._miso = mosi ^ 1
-            self._prev_sck = sck
-        else:
-            self._prev_sck = 0
-            self._bit = 0
-            self._miso = 0
-        return out
-
-    def _on_ui_write(self, _val):
-        for _ in range(4):
-            self._tick()
-
-    def _on_uo_read(self):
-        out = self._tick()
-        mode = (self.ui_in._value >> 5) & 0x3
-        low = (out.samples & 0xF) if mode == 2 else (((out.samples >> 4) & 0xF) if mode == 3 else out.status)
-        ack = (out.h_ack ^ 1) if self.drop_ack else out.h_ack
-        return (((out.samples >> 8) & 0x3) << 6) | (ack << 5) | (out.busy << 4) | low
 
 
 class TTHostTests(unittest.TestCase):
@@ -116,7 +20,7 @@ class TTHostTests(unittest.TestCase):
         self.assertTrue(board.shuttle.tt_um_edgeweave.enabled)
         self.assertEqual(board.uio_oe_pico.value, 0)
         self.assertEqual(board.clock_freq, 12000000)
-        # Request (ui_in[4]) must stay low during reset assertion.
+        # The initial demo starts with request low.
         self.assertEqual(board.reset_events[0], (True, 0))
         self.assertEqual(first, bytes(b ^ 0xFF for b in range(16)))
         self.assertEqual(second, bytes(b ^ 0xFF for b in reversed(range(16))))
@@ -126,6 +30,65 @@ class TTHostTests(unittest.TestCase):
         host = tt_host.TTDemoBoardAdapter(board, ack_timeout_ms=5, rp_mode=1)
         with self.assertRaisesRegex(OSError, "ACK timeout"):
             host.command(0)
+
+    def test_timeout_holds_bundle_until_reset(self):
+        board = FakeDemoBoard()
+        host = tt_host.TTDemoBoardAdapter(board, rp_mode=1, ack_timeout_ms=0)
+        host.reset()
+        board.drop_ack = True
+        with self.assertRaisesRegex(OSError, "ACK timeout"):
+            host.command(4)
+        held = board.ui_in.value
+        self.assertEqual(held, 0x14)
+        board.drop_ack = False
+        for operation in (host.read, lambda: host.command(5)):
+            with self.assertRaisesRegex(OSError, "reset and reload"):
+                operation()
+            self.assertEqual(board.ui_in.value, held)
+        host.reset_and_reload([0x000000], od=3)
+        self.assertEqual(board.reset_events[-2:], [(True, held), (False, 0)])
+        self.assertEqual(board.model.od, 3)
+        self.assertTrue(board.model.committed)
+
+    def test_failed_reset_keeps_adapter_locked(self):
+        board = FakeDemoBoard(drop_ack=True)
+        host = tt_host.TTDemoBoardAdapter(board, rp_mode=1)
+        with self.assertRaisesRegex(OSError, "reset did not clear"):
+            host.reset()
+        with self.assertRaisesRegex(OSError, "reset and reload"):
+            host.command(9)
+
+    def test_invalid_nibble_cannot_become_a_command(self):
+        board = FakeDemoBoard()
+        host = tt_host.TTDemoBoardAdapter(board, rp_mode=1)
+        host.reset()
+        for invalid in (-1, 0x14, 0x19, "6"):
+            with self.assertRaises(ValueError):
+                host.command(invalid)
+        self.assertEqual(board.model.cmd_counts, {})
+
+    def test_loader_parity_for_all_masks_and_maximum_depth(self):
+        from fpga.host_nibbles import load_commands
+
+        for mask in (None, *range(256)):
+            words = [0x654321, 0xFFFFFF, 0] if mask != 255 else [0xF04321] * 256
+            frame = [int(n, 16) for n in load_commands(words, mask).split()]
+            self.assertEqual(frame[0], 0)
+            self.assertEqual(frame, tt_host.encode_load_nibbles(words, mask))
+
+    def test_interrupted_mask_change_invalidates_previous_image(self):
+        from fpga.host_nibbles import load_commands
+
+        board = FakeDemoBoard()
+        host = tt_host.TTDemoBoardAdapter(board, rp_mode=1)
+        host.reset_and_reload([0x100101, 0], od=1)
+        for nibble in load_commands([0], 0).split()[:4]:
+            host.command(int(nibble, 16))
+            self.assertFalse(board.model.committed)
+        self.assertEqual(board.model.od, 0)
+        host.command(3)
+        self.assertEqual(host.read() & 0x1F, 6)
+        self.assertEqual(board.model.pad_oe, 0)
 
     def test_reset_and_reload_recovers_after_partial_tx(self):
         board = FakeDemoBoard()

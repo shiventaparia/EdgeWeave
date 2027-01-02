@@ -27,6 +27,26 @@ image, a read past the end, final drain after HALT, abort and open-drain
 rejection. [Local results](results/stream.txt) distinguish generic synthesis
 and functional IHP latches from routed evidence.
 
+## Replay the Tiny Tapeout host
+
+From the repository root with Python 3.10+ and Icarus Verilog, run
+
+```sh
+python tt_replay.py --inject-fault
+```
+
+The [replay](tt_replay.py) runs the [board example](examples/tt_demo_spi16.py) under CPython with a simulated board. The driver loads 66 words, checks 198 bytes by readback and sends `00 … 0F` and `0F … 00` without reloading. In this test MISO inverts MOSI while CS is low, so the replies are `FF … F0` and `F0 … FF`. The host then loses an ACK after the high TX nibble of a separate transfer. Reset and reload recover a third 16-byte exchange with both nibbles varying.
+
+The [Verilog bench](sim/tb_tt_host.v) replays the driver's reset and input pins. It derives MISO from the device's own MOSI, checks all 24 output and enable bits against the [cycle model](isa_model.py) each clock, and decodes MOSI independently at rising SCK edges. It requires three sets of 128 bits, one aborted transfer with zero SCK edges, and released pins at the end. `--inject-fault` separately flips the first expected ACK. The comparison must reject it at cycle 25 (zero-based).
+
+With Icarus 13 and the [pinned models and main ZIP](I2C_PAIR.md#reproduce-the-simulation), run
+
+```sh
+python tt_replay.py --ihp-cells ew-models --package tt_submission.zip --inject-fault
+```
+
+The behavioral RTL, prepared IHP latch implementation and archived V3 functional netlist each matched **36,964 clocks**. Fast CI checks the first two. The package option verifies the model and netlist hashes before routed replay. Board accesses take a fixed number of simulated clocks. This test does not measure MicroPython speed, validate the physical board or apply SDF delays.
+
 ## Host interface
 
 Use [stream_host.py](stream_host.py) with an adapter implementing the
@@ -52,7 +72,9 @@ second = exchange16(io, reversed(range(16)))
 
 Keep exclusive control of the adapter. TX ready can change between observation and acknowledgment. Command `6` always consumes two subsequent transfers. When accepted, they form the byte, high nibble first. When rejected or interrupted by engine termination, any outstanding payload is discarded. Even `5` (STOP) counts as data. A host that previously probed with a lone `6` must change.
 
-A low-level driver can finish a known frame and read status. The Python helper checks busy and status before both nibbles and raises on interruption. After a possible partial transfer, reset and reload before reusing it. Cleanup attempts STOP only when busy and outside a partial TX frame. The original exception is preserved.
+A low-level driver can finish a known frame and read status. The Python helper checks busy and status before both nibbles and raises on interruption. After a possible partial transfer, reset and reload before reusing it. Both Python helpers attempt STOP only when busy at a confirmed command boundary. A failed STREAM, POP or TX handshake leaves the request state uncertain. Cleanup preserves the original exception and sends nothing in that case.
+
+The [board adapter](tt_host.py) holds the last nibble and request after an ACK timeout. Reads also change input pins, so the adapter blocks both reads and commands until reset. Call `host.reset_and_reload(words, od=mask)` to assert reset before clearing the request, check idle outputs, reload the image and verify readback. After a confirmed header followed by an interrupted payload, reset even if no ACK timed out.
 
 RUN 3 retains the fixed watchdog and rejects opcodes 9–B. STREAM 9 renews
 the budget only when a pending RX byte is consumed during execution.

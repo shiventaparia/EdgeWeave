@@ -38,16 +38,18 @@ Keep unused inputs low. Apply active-low reset across clock edges with request l
 
 ## Loading and reading
 
-When halted, set the open-drain mask, begin, append each word, commit and run. All values below are hexadecimal nibbles. `python assemble.py examples/i2c_reg_read.ew --host 0x03` prints the load sequence through commit.
+When halted, send BEGIN first, set the open-drain mask, append each word, commit, verify the image and run. All values below are hexadecimal nibbles. `python assemble.py examples/i2c_reg_read.ew --host 0x03` prints the load sequence through commit.
 
 | Command | Effect |
 | --- | --- |
-| `4 hi lo` | Set the eight-bit open-drain mask. It persists across loads. |
 | `0` | Begin, invalidate the previous program and clear status. |
+| `4 hi lo` | Set the eight-bit open-drain mask. It persists across loads. |
 | `1 d5 d4 d3 d2 d1 d0` | Append one 24-bit word, most significant nibble first. |
 | `2` | Commit a nonempty program. |
 | `3` | Start at word zero with a fresh budget, count and sample byte. |
 | `5` | Abort and release pins. Complete any TX payload first, even in a non-streaming run. |
+
+For mask `0x03` the loader now starts `0 4 0 3`. V3 also accepts the older `4 0 3 0` prefix. That order leaves the previous program runnable with a changed pin mask if loading stops before BEGIN. [The hardware still accepts mask changes after COMMIT](docs/roadmap_checks.md). Keep exclusive control and send the mask only between BEGIN and COMMIT.
 
 Preflight the length against the instantiated capacity. Check status after APPEND before sending payload. A rejected APPEND leaves the parser waiting for commands, so continued payload could be interpreted as a new command. Reset on truncated frames or a missing acknowledgment. There is no transport CRC.
 

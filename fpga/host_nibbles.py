@@ -1,4 +1,4 @@
-"""Emit an optional open-drain mask and load commands for a halted engine."""
+"""Emit load commands with an optional open-drain mask for a halted engine."""
 import argparse
 from pathlib import Path
 
@@ -8,8 +8,10 @@ def load_commands(words, od=None):
         raise ValueError("expected 1-256 24-bit words")
     if od is not None and not 0 <= od <= 255:
         raise ValueError("open-drain mask must be in 0..255")
-    commands = [] if od is None else ["4", *f"{od:02x}"]
-    commands.append("0")
+    # Invalidate the old image before changing its live open-drain mask.
+    commands = ["0"]
+    if od is not None:
+        commands.extend(["4", *f"{od:02x}"])
     for word in words:
         commands.extend(["1", *f"{word:06x}"])
     commands.append("2")

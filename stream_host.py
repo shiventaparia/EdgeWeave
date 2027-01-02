@@ -40,10 +40,10 @@ def load_verified(io, words, od=0):
             raise IOError(f"{phase}: status {flags & STATUS_MASK}, busy {bool(flags & BUSY)}")
 
     # BEGIN clears sticky status from the previous run. LOAD_OD alone does not.
-    mask = [next(frame) for _ in range(3)] if od is not None else []
     send(next(frame), "BEGIN")
-    for nibble in mask:
-        send(nibble, "LOAD_OD")
+    if od is not None:
+        for _ in range(3):
+            send(next(frame), "LOAD_OD")
     for i in range(len(words)):
         send(next(frame), f"APPEND word {i}")
         for _ in range(6):
@@ -67,15 +67,19 @@ def exchange(io, payload, timeout=1.0, *, sleep=None, poll_interval=0.001):
     sent = 0
     result = bytearray()
     deadline = monotonic() + timeout
-    partial_tx = False
+    # Only send STOP at a known command boundary with a confirmed ACK.
+    safe_to_stop = False
     try:
         io.command(9)
+        safe_to_stop = True
         while monotonic() < deadline:
             flags = io.read(MODE_STATUS)
             if flags & RX_VALID:
                 # The last published byte can outlive busy.
                 result.append(byte(io))
+                safe_to_stop = False
                 io.command(7)
+                safe_to_stop = True
             elif not flags & BUSY:
                 status = flags & STATUS_MASK
                 if status != 1 or len(result) != len(payload) or sent != len(payload):
@@ -85,14 +89,14 @@ def exchange(io, payload, timeout=1.0, *, sleep=None, poll_interval=0.001):
                 raise IOError(f"stream status {flags & STATUS_MASK}")
             elif flags & TX_READY and sent < len(payload):
                 # A halt can occur between observing ready and the command ACK.
-                partial_tx = True
+                safe_to_stop = False
                 io.command(6)
                 for shift in (4, 0):
                     state = io.read(MODE_STATUS)
                     if (state & (BUSY | STATUS_MASK)) != BUSY:
                         raise IOError(f"LOAD_TX interrupted at byte {sent}, status {state & STATUS_MASK}")
                     io.command((payload[sent] >> shift) & 15)
-                partial_tx = False
+                safe_to_stop = True
                 sent += 1
             elif sleep is not None:
                 sleep(min(poll_interval, max(0, deadline - monotonic())))
@@ -101,7 +105,7 @@ def exchange(io, payload, timeout=1.0, *, sleep=None, poll_interval=0.001):
         # A 5 inside LOAD_TX is data. If an adapter fails mid-frame the
         # caller must reset. A failed cleanup must not mask the cause.
         try:
-            if not partial_tx and io.read(MODE_STATUS) & BUSY:
+            if safe_to_stop and io.read(MODE_STATUS) & BUSY:
                 io.command(5)
         except Exception:
             pass
