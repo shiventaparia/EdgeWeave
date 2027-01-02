@@ -1,0 +1,28 @@
+# Dedicated-bus mode 0 SPI peripheral with live host reply.
+# Start with STREAM (9) and open-drain mask 0x00.
+# Lanes: 0=MOSI, 1=MISO, 2=SCK, 3=CSn (active low).
+wait 3,0,2400
+# Receive the first 7 command bits (MSB first).
+count 7
+cmd_bit:
+wait 2,1,240
+sample 0
+wait 2,0,240
+loop cmd_bit
+# On bit 7, publish the command byte and reload loop count while SCK is high
+# so shiftout 1 executes immediately after the falling edge.
+wait 2,1,240
+sample 0
+publish
+count 8
+wait 2,0,240
+# Drive 8 live reply bits supplied by the host via TX (command 6).
+reply_bit:
+shiftout 1
+wait 2,1,240
+wait 2,0,240
+loop reply_bit
+# Release MISO once the final falling edge has been observed.
+drive 0,0
+wait 3,1,240
+halt
