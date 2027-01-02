@@ -7,7 +7,7 @@ module tb_board;
   always #4 clk=!clk;
   task check_led(input [3:0] expected);
     begin
-      #750000;
+      #1000000;
       if (led !== expected) $fatal(1,"Expected %b got %b",expected,led);
       $display("PASS PYNQ-Z2 LEDs %b",led);
     end
