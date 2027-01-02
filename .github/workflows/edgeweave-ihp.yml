@@ -1,7 +1,7 @@
 name: EdgeWeave IHP layout and checks
 on:
   push:
-    branches: [main, experiment/v3-tx-frame-guard]
+    branches: [main]
     paths:
       - 'rtl/**'
       - 'src/**'
@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   gds:
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/v3-tx-frame-guard')
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     steps:
@@ -72,7 +72,7 @@ jobs:
           fi
   precheck:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/v3-tx-frame-guard')
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 180
     steps:
@@ -81,7 +81,7 @@ jobs:
           tools-ref: a329b99ef7e38e8c7953c06e2a02fb94bf67dbdd
   gl_test:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/v3-tx-frame-guard')
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -92,7 +92,7 @@ jobs:
       - uses: TinyTapeout/tt-gds-action/gl_test@cb8b42247b1281559588339aa31dc0229e10a273 # ttihp27a
   electrical:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/v3-tx-frame-guard')
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     steps:
@@ -111,7 +111,7 @@ jobs:
           python3 asic/audit_electrical.py comparison/runs/wokwi
   routed_pins:
     needs: gds
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/v3-tx-frame-guard')
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
@@ -138,7 +138,7 @@ jobs:
           python3 verify.py --onewire --netlist "$RUNNER_TEMP/design.v"
           python3 verify.py --parallel --netlist "$RUNNER_TEMP/design.v"
   regression:
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/v3-tx-frame-guard')
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
@@ -156,7 +156,7 @@ jobs:
       - name: Prove TX framing and require the guard-removal counterexample
         run: YOSYS=yowasp-yosys python3 -B experiments/v3_tx/check.py --formal
   precheck_report:
-    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experiment/v3-tx-frame-guard')
+    if: github.repository == 'shiventaparia/EdgeWeave' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
     needs: precheck
     runs-on: ubuntu-26.04
     timeout-minutes: 5

@@ -70,7 +70,7 @@ The runner checks the SHA-256 of both models and the [V3 functional netlist](exp
 
 ## Declining a read when the host is late
 
-The first target acknowledges the read before waiting for TX. If its host disappears, the controller times out and the target can hold SCL low until STOP from the host or the watchdog. The optional **107-word** image moves the wait to the low phase **before the read address ACK**. It can decline a request while the controller still has time to issue a normal bus STOP. Both images run on the same V3 netlist.
+The first target acknowledges the read before waiting for TX. If its host disappears, the controller times out and the target can hold SCL low until STOP from the host or the watchdog. The optional [107-word image](examples/i2c_target_bounded.ew) moves the wait to the low phase **before the read address ACK**. It can decline a request while the controller still has time to issue a normal bus STOP. Both images run on the same V3 netlist.
 
 Keep the private lane 2 to 3 jumper. On the target only, also connect `uo_out[6]` (RX valid) to lane 4 and `uo_out[7]` (TX ready) to lane 5. Leave these lanes as inputs. The [generator](i2c_pair.py) adds seven instructions to the 100-word target. Use a dedicated host and the following ordering for this variant.
 
@@ -103,6 +103,30 @@ The [bench](sim/tb_i2c_pair.v) launches the POP request 250 or 251 target clocks
 Each of the seven cases is followed by a successful retry without reset or reload. The delayed reference transfer, seven cases and seven retries matched across **69,203 samples** in RTL and functional gate simulation. Changing the wait by one tick in either direction failed the duration check. Removing the TX-ready test broke the early-POP case.
 
 The controller also uses 256 observations, but its timer starts later, when it releases SCL. The target starts counting during the controller's low phase. An earlier 224-clock target budget rejected a valid late host response in the sweep. The 256-clock choice accommodates the simulated clock rates and host delays. Recheck that relationship for a different controller or clock ratio.
+
+### Audit the bounded pin capture
+
+Run `python3 -B i2c_pair.py --inspect-bounded` to audit the [saved CSV](results/i2c-pair-bounded.csv) with Python alone. To reproduce it from both RTL and the verified functional netlist, use the same IHP models and package as above and a **new** output directory.
+
+```sh
+python3 -B i2c_pair.py --bounded --package tt_submission.zip --ihp-cells ew-models --export bounded-run
+python3 -B i2c_pair.py --inspect-bounded bounded-run/i2c-pair-bounded.csv
+```
+
+Omit both `--package` and `--ihp-cells` for RTL-only export. When given a netlist, the runner audits each simulation separately and requires their raw rows to match before exporting. Neither mode writes to the original capture.
+
+The [auditor](pair_trace.py) splits the 69,203 samples at SDA transitions while SCL stays high. Each transaction must contain a START, repeated START and STOP. Between transactions both lines must be released. The first transaction is the delayed read of register `19`. Next come seven pairs, each with one boundary case and a successful `B3` retry. Header-only, half-byte and missing-POP stimuli can look identical at the pins. The [bench order](sim/tb_i2c_pair.v) identifies the stimulus. The auditor checks the bus result, mailbox flag transitions and driving endpoint independently.
+
+| Transaction | Read response | Samples with only the target pulling SCL low |
+| --- | --- | ---: |
+| Delayed read | ACK, `4C` | 147 |
+| Silent, header only, half byte, no POP | NACK | 195 each |
+| Early POP | NACK | 0 |
+| Last observation | ACK, `4C` | 203 |
+| One observation late | NACK | 195 |
+| Each of seven retries | ACK, `B3` | 0 |
+
+Any stretching must be contiguous immediately before the read ACK clock. Counts use the controller clock and exclude time when both sides drive SCL low. That explains why 256 target clocks on timeout produce 195 target-only samples. The 146-clock interval in the original SVG belongs to the 100-word image.
 
 ## Limits
 

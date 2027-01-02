@@ -25,7 +25,7 @@ The controller can time out while the target still holds SCL low. Seven extra in
 | [Original · 100 words](examples/i2c_target.ew) | POP the index, then send TX | After the read ACK, the target can hold SCL until a host STOP or watchdog expiry. |
 | [Bounded · 107 words](I2C_PAIR.md#declining-a-read-when-the-host-is-late) | Queue the full TX byte, then POP to commit. Connect RX valid to lane 4 and TX ready to lane 5. | After 256 target clocks the target releases the lines. The controller sees a NACK and issues a bus STOP. |
 
-Run `python i2c_pair.py --bounded` for the recovery test. It covers a silent host, incomplete TX frames, a missing or premature POP, and replies on the last accepted clock and one clock later. **All seven cases recovered on the first retry without reset or reload.** [Wiring, timing and routed replay](I2C_PAIR.md#check-the-deadline).
+Run `python i2c_pair.py --inspect-bounded` to audit the [saved bounded capture](results/i2c-pair-bounded.csv) offline, or `python i2c_pair.py --bounded` to simulate the recovery test. It covers a silent host, incomplete TX frames, a missing or premature POP, and replies on the last accepted clock and one clock later. **All seven cases recovered on the first retry without reset or reload.** [Wiring, timing and routed replay](I2C_PAIR.md#check-the-deadline).
 
 ## Architecture
 
@@ -128,7 +128,7 @@ For other lengths, generate a matching image with `python stream.py --emit N` (1
 
 | Check | Result |
 | --- | --- |
-| [Automated checks](https://github.com/shiventaparia/EdgeWeave/actions/workflows/ci.yml) | 56 Python tests, RTL regression, both 256-index sweeps, template parity, FPGA elaboration and control proofs with a negative control passed. |
+| [Automated checks](https://github.com/shiventaparia/EdgeWeave/actions/workflows/ci.yml) | 68 Python tests, RTL regression, both 256-index sweeps, template parity, FPGA elaboration and control proofs with a negative control passed. |
 | [Original target replay](I2C_PAIR.md#reproduce-the-simulation) | Two copies of the functional netlist matched all **5,114** RTL samples of the delayed read. |
 | [Bounded target replay](I2C_PAIR.md#check-the-deadline) | **69,203** matching samples across the delayed read, seven deadline and fault cases and seven retries. Changing the wait by one clock in either direction failed the duration check. |
 
@@ -161,7 +161,7 @@ python asic/sync.py ../ew-template
 
 Edit the datasheet directly. Use `--write` to regenerate the other eight template files after changes. Run `python verify.py` for the broader RTL regression and `python prove.py --mutation` with Yosys for control proofs and a negative control.
 
-[Fast checks](.github/workflows/ci.yml) run unit tests, template parity, FPGA elaboration, RTL simulation and formal proofs with a negative control on pushes and pull requests. The [physical workflow](.github/workflows/edgeweave-ihp.yml) runs for layout changes on the V3 review branch and `main`, or by manual dispatch. A passing software check provides no new layout evidence.
+[Fast checks](.github/workflows/ci.yml) run unit tests, template parity, FPGA elaboration, RTL simulation and formal proofs with a negative control on pushes and pull requests. The [physical workflow](.github/workflows/edgeweave-ihp.yml) runs for matching changes on `main` or by manual dispatch on `main`. A passing software check provides no new layout evidence.
 
 [Replay instructions](REPLAY.md) · [Follow-up experiments](docs/v3_roadmap.md)
 

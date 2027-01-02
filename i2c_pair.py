@@ -7,11 +7,12 @@ from zipfile import ZipFile
 
 from assemble import assemble
 from bus_examples import i2c_write_read
-from pair_trace import audit, compress, expand, waveform
+from pair_trace import audit, audit_bounded, compress, expand, expand_bounded, waveform
 from verify import ROOT, simulate
 
 TARGET = ROOT / "examples/i2c_target.ew"
 CAPTURE = ROOT / "results/i2c-pair.csv"
+BOUNDED_CAPTURE = ROOT / "results/i2c-pair-bounded.csv"
 NETLIST = "dc328225206d4f21aaaf80a36b3150df25e2619731a4e92a92dc4f1171dcb858"
 CELLS = {
     "udp": "5491a3edf7468792b5222e7abe057e0583a407c01b2086d4fd44a55b6cf88055",
@@ -71,8 +72,7 @@ def run(directory, sweep=False, netlist=None, *, bounded=False):
              f"-DSWEEP={256 if sweep else 0}", f"-DBOUNDED={int(bounded)}", netlist=netlist)
     rows = (directory / "pins.txt").read_text(encoding="ascii").splitlines()
     if bounded:
-        if not rows or any(len(row) != 8 or set(row) - {"0", "1"} for row in rows):
-            raise ValueError("invalid bounded trace")
+        describe_bounded(rows)
     else:
         describe(rows)
     return rows
@@ -85,6 +85,12 @@ def describe(rows):
           f"({(stop-start)/12:.2f} us), samples [{start}, {stop})")
 
 
+def describe_bounded(rows):
+    widths = audit_bounded(rows)
+    print(f"PASS {len(widths)} bounded transactions, {len(rows)} samples")
+    print("Target-only SCL stretch in controller clocks:", *widths)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sweep", action="store_true", help="also test all 256 indices in RTL")
@@ -92,15 +98,20 @@ def main():
     parser.add_argument("--ihp-cells", type=Path, help="directory of IHP UDP and standard-cell models")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--inspect", action="store_true", help="check the saved pin capture without Icarus")
+    mode.add_argument("--inspect-bounded", type=Path, nargs="?", const=BOUNDED_CAPTURE,
+                      metavar="CSV", help="audit the saved bounded capture or a supplied CSV")
     mode.add_argument("--bounded", action="store_true", help="test the target with a reply deadline")
     mode.add_argument("--emit-bounded", action="store_true", help="print the optional target assembly")
-    parser.add_argument("--export", type=Path, help="save matching RTL and gate traces to a new folder")
+    parser.add_argument("--export", type=Path, help="save the bounded CSV or original gate replay in a new folder")
     args = parser.parse_args()
-    if args.inspect or args.emit_bounded:
+    if args.inspect or args.inspect_bounded or args.emit_bounded:
         if args.sweep or args.package or args.ihp_cells or args.export:
             parser.error("inspection and assembly output do not run simulations")
         if args.emit_bounded:
             print(bounded_source(), end="")
+            return
+        if args.inspect_bounded:
+            describe_bounded(expand_bounded(args.inspect_bounded.read_text(encoding="ascii")))
             return
         rows = expand(CAPTURE.read_text(encoding="ascii"))
         describe(rows)
@@ -110,8 +121,8 @@ def main():
         return
     if bool(args.package) != bool(args.ihp_cells):
         parser.error("provide --package and --ihp-cells together")
-    if args.export and (args.bounded or not args.package or args.export.exists()):
-        parser.error("--export requires the original demo, --package and a new directory")
+    if args.export and (args.export.exists() or not (args.package or args.bounded)):
+        parser.error("--export requires a new directory and either --bounded or --package")
     with TemporaryDirectory(prefix="ew-i2c-pair-") as folder:
         directory = Path(folder)
         rows = run(directory, args.sweep, bounded=args.bounded)
@@ -123,10 +134,12 @@ def main():
             if rows != gates:
                 raise ValueError("routed pin replay differs from RTL")
             print(f"PASS two routed wrappers match {len(rows)} RTL samples")
-            if args.export:
-                args.export.mkdir()
-                (args.export / "i2c-pair.csv").write_text(compress(gates), encoding="ascii", newline="\n")
-                (args.export / "i2c-pair.svg").write_text(waveform(gates), encoding="utf-8", newline="\n")
+        if args.export:
+            args.export.mkdir()
+            filename = BOUNDED_CAPTURE.name if args.bounded else CAPTURE.name
+            (args.export / filename).write_text(compress(rows), encoding="ascii", newline="\n")
+            if not args.bounded:
+                (args.export / "i2c-pair.svg").write_text(waveform(rows), encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

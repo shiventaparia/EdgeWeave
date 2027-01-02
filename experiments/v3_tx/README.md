@@ -31,7 +31,7 @@ python3 -B experiments/v3_tx/check.py --formal
 python3 -B experiments/v3_tx/check.py --directed --ihp-cells "$MODEL_DIR"
 ```
 
-Omit `--directed` with `--ihp-cells` for the longer store, protocol and reload suite. The [PR workflow](../../.github/workflows/v3-tx.yml) runs the directed cell checks, complete RTL regression and proof. It does not start an ASIC build.
+Omit `--directed` with `--ihp-cells` for the longer store, protocol and reload suite. The [TX workflow](../../.github/workflows/v3-tx.yml) runs directed cell checks and the guard proof for matching pull requests and pushes to `main`. The [fast checks](../../.github/workflows/ci.yml) run the complete RTL regression separately.
 
 [check.py](check.py) verifies the production core, wrapper and [frozen V2 test input](fixtures/v2_reference.v) by SHA-256. All normal entry points use the V3 core directly. The archived V2 module is only compiled by the comparison tests.
 

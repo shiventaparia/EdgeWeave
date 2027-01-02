@@ -6,6 +6,13 @@ on:
       - 'rtl/**'
       - 'prove.py'
       - '.github/workflows/v3-tx.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'experiments/v3_tx/**'
+      - 'rtl/**'
+      - 'prove.py'
+      - '.github/workflows/v3-tx.yml'
 permissions:
   contents: read
 jobs:
@@ -19,8 +26,6 @@ jobs:
       - uses: ./.github/actions/setup-ihp-sim
       - name: Check rejected frames with both memories and compare V2 pins
         run: python3 -B experiments/v3_tx/check.py --directed --ihp-cells "$RUNNER_TEMP"
-      - name: Run the existing regression on the default core
-        run: python3 -B experiments/v3_tx/check.py
       - name: Prove TX framing and detect removal of the guard
         run: |
           pip install yowasp-yosys==0.72.0.0.post1310
