@@ -2,6 +2,38 @@
 
 [Live workflow](https://github.com/shiventaparia/EdgeWeave/actions/workflows/edgeweave-ihp.yml) | [Implementation](asic/STORE.md) | [Verification](VERIFICATION_PLAN.md) | [FPGA lab](fpga/LAB.md)
 
+## V3 TX frame guard and promotion
+
+The [original V3 run at `5fcecad`](https://github.com/shiventaparia/EdgeWeave/actions/runs/52683086280) discovered placement sites from the repaired design. The [main build at `38fbc68`](https://github.com/shiventaparia/EdgeWeave/actions/runs/52956755184) verified all 11,900 sites (11,332 memory sites, 384 reset ties and 184 control sites). All seven main jobs and ten prechecks passed. The [separate pin replay](https://github.com/shiventaparia/EdgeWeave/actions/runs/52974914160) exercised the same routed functional netlist. The GDS timestamps differ between builds. The geometry and routed logic match.
+
+V3 reserves both payload nibbles of a rejected TX byte. In the [late-TX comparison](experiments/v3_tx/), 56 of 256 payloads restarted V2 and none restarted V3. All 22,498 normal-traffic cycles matched. The [extracted timing](experiments/v3_tx/asic.md#extracted-timing-at-12-mhz) at 83.33 ns with nominal interconnect shows **0.000000 ns setup slack** with latch borrowing across all three corners. Fast-corner hold slack fell from [+0.136125 ns in V2](results/v2.md) to **+0.031021 ns in V3**. The recovery fix costs hold margin at the same 12 MHz rating.
+
+The [100-word and 107-word I²C targets](I2C_PAIR.md) came after layout. Their functional gate simulations used no SDF delay annotation. No physical board or silicon measurements are available.
+
+The following SHA-256 values come from the [V3 verification record](experiments/v3_tx/asic.md).
+
+### Promoted main build at `38fbc68`
+
+```text
+212179d72e7b27d76ff2ae1731fda8f3e66c8a98eb65ee3444a9e2e210e2152b  tt_submission.zip
+96367d779e8d9fb6b31204c054c5aa60c584074ae572501ff0d4c0bedde0aa3e  tt_um_edgeweave.gds
+dc328225206d4f21aaaf80a36b3150df25e2619731a4e92a92dc4f1171dcb858  tt_um_edgeweave.v
+1ae884ca2c3b56a9fe8a7836ac7f980ce507875fab89176a5e9e146214e89d1e  GDS_logs.zip
+12aa1a458164b1aca9458dd28ca8ae9a1a92862425263c22735b603fe8051257  precheck_reports.zip
+```
+
+### Original V3 build at `5fcecad`
+
+```text
+6b11d91a11afe1d712231ce2b4c63bcdafe57cfca092f63da31333b5da3eded9  tt_submission.zip
+300764489f249bd2882ba9b33c530ec397fdce6c2899b7b5b72472a9bc9c241d  tt_um_edgeweave.gds
+dc328225206d4f21aaaf80a36b3150df25e2619731a4e92a92dc4f1171dcb858  tt_um_edgeweave.v
+f8d65cd2c34feafead2e014d8ba037471f4a05ad7ccf475791f5cdb1ea630989  src/edgeweave.v
+255e7478145022bd6f506336a17cfdd727fad4109399418fed177df64d819c5b  src/config.json
+bf1ab594a14644b7ad140a7778a55a4f2bc8ee98761c2336648cbca299895e65  GDS_logs.zip
+0f56868add9c8ae5a92fba1e895541d0c5aff0ac4bd39e1b4cbec50f920f856e  precheck_reports.zip
+```
+
 ## V2 streaming layout and promotion
 
 [Revision 74e3994](https://github.com/shiventaparia/EdgeWeave/commit/74e3994850b8b008b770756400a4c40c74bfdbef) passed all seven jobs in [run 52092627488](https://github.com/shiventaparia/EdgeWeave/actions/runs/52092627488). The earlier electrical report exposed a ninth load on `_4119_` after diode insertion. Placing its eight logic sinks close to the buffer removed the fanout violation. The stricter audit then caught a Metal2 antenna violation. Offsetting the bank 14 lane 2 input mux by 8 µm cleared it. The 11,893 V2 locations and the limit of eight loads stayed fixed after verification.

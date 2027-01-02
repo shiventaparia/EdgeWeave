@@ -3,6 +3,7 @@ from itertools import groupby
 
 HEADER = "cycles,scl,sda,controller_scl_oe,controller_sda_oe,target_scl_oe,target_sda_oe,tx_ready,rx_valid"
 LENGTH = 5114
+BOUNDED_LENGTH = 69203
 
 
 def compress(rows):
@@ -13,6 +14,14 @@ def compress(rows):
 
 
 def expand(text):
+    return _expand(text, LENGTH)
+
+
+def expand_bounded(text):
+    return _expand(text, BOUNDED_LENGTH)
+
+
+def _expand(text, limit):
     lines = text.splitlines()
     if not lines or lines[0] != HEADER:
         raise ValueError("expected the EdgeWeave I2C pin trace header")
@@ -21,7 +30,7 @@ def expand(text):
         count, *signals = line.split(",")
         if len(signals) != 8 or not all(s in ("0", "1") for s in signals):
             raise ValueError("invalid signal")
-        if not 0 < int(count) <= LENGTH - len(rows):
+        if not 0 < int(count) <= limit - len(rows):
             raise ValueError("invalid run length")
         rows.extend(["".join(signals)] * int(count))
     return rows
@@ -70,6 +79,107 @@ def audit(rows):
     if [k for k, _ in groupby(r[6:] for r in rows)] != ["00", "10", "11", "10", "00", "10", "00"]:
         raise ValueError("unexpected host mailbox flags")
     return stretch[0], stretch[-1]+1
+
+
+# Bench order. A missing header, a partial frame and an uncommitted byte
+# can look identical on the bus. Identify the stimulus by its ordinal,
+# and verify the observable result independently. All widths below count
+# controller samples for which *only* the target holds SCL low.
+_SUCCESS = ("10", "11", "01", "00", "10")
+_TIMEOUT = ("10", "11", "01")
+_RETRY = ("retry", 0xb3, 0, _SUCCESS)
+_BOUNDED = (
+    ("delayed", 0x4c, 147, _SUCCESS),
+    ("silent", None, 195, _TIMEOUT), _RETRY,
+    ("header", None, 195, _TIMEOUT), _RETRY,
+    ("half byte", None, 195, _TIMEOUT), _RETRY,
+    ("no POP", None, 195, _TIMEOUT), _RETRY,
+    ("early POP", None, 0, ("10", "11", "10", "00")), _RETRY,
+    ("last observation", 0x4c, 203, _SUCCESS), _RETRY,
+    ("one late", None, 195, ("10", "11", "01", "00")), _RETRY,
+)
+
+
+def _bounded_frame(rows, number, start, restart, stop, rises, stretch):
+    name, reply, width, expected_flags = _BOUNDED[number]
+    label = f"frame {number} ({name})"
+    # Each phase ends with an extra clock rise to set up Sr or STOP.
+    if (len(rises) != (29 if reply is None else 38)
+            or not rises[18] < restart < rises[19]
+            or rows[rises[18]][1] != "1" or rows[rises[-1]][3] != "1"):
+        raise ValueError(f"{label}: bad clock count or repeated START/STOP framing")
+    ack = rises[27]
+    if stretch != list(range(ack-width, ack)):
+        raise ValueError(f"{label}: expected {width} stretch samples before read ACK")
+
+    def bit(edge, value, target=False):
+        # The other endpoint must not mask a drive, even on a zero bit.
+        if rows[edge][3 if target else 5] != "0":
+            raise ValueError(f"{label}: wrong SDA owner at sample {edge}")
+        if rows[edge][1] != value:
+            raise ValueError(f"{label}: wrong data or ACK at sample {edge}")
+
+    for offset, byte in ((0, 0xa4), (9, 0x19), (19, 0xa5), (28, reply)):
+        if byte is None:
+            break
+        for k, value in enumerate(f"{byte:08b}"):
+            bit(rises[offset+k], value, target=offset == 28)
+        if offset == 19 and reply is None:
+            # A5 ends in 1. SDA must stay released through the entire
+            # following low phase and rejected ACK, not only its rising edge.
+            if any(row[3] == "1" or row[5] == "1" for row in rows[rises[26]:ack+1]):
+                raise ValueError(f"{label}: both endpoints must release SDA for NACK")
+        elif offset == 28:
+            bit(rises[36], "1")  # controller NACKs the final data byte
+        else:
+            bit(rises[offset+8], "0", target=True)
+    flags = tuple(key for key, _ in groupby(row[6:] for row in rows[start:stop+1]))
+    if flags != expected_flags:
+        raise ValueError(f"{label}: unexpected mailbox sequence {flags}")
+
+
+def audit_bounded(rows):
+    """Audit the 15 bounded transactions. Return target-only SCL widths in order."""
+    if len(rows) != BOUNDED_LENGTH:
+        raise ValueError(f"expected {BOUNDED_LENGTH} bounded samples")
+    start = restart = None
+    widths = []
+    prev = "11000000"
+    for i, row in enumerate(rows):
+        if not isinstance(row, str) or len(row) != 8 or set(row) - {"0", "1"}:
+            raise ValueError(f"invalid bounded sample {i}")
+        scl, sda, cclk, cdata, tclk, tdata, _, _ = map(int, row)
+        if scl != 1 - (cclk | tclk) or sda != 1 - (cdata | tdata):
+            raise ValueError(f"open-drain mismatch at sample {i}")
+        if scl and row[5] != prev[5]:
+            raise ValueError(f"target changed SDA during SCL high at sample {i}")
+        if scl and cdata and tdata:
+            raise ValueError(f"wrong SDA owner at sample {i}")
+        if scl and prev[0] == "1" and row[1] != prev[1]:
+            if not sda and start is None and len(widths) < len(_BOUNDED):
+                start, rises, stretch = i, [], []
+            elif not sda and start is not None and restart is None:
+                restart = i
+            elif sda and restart is not None:
+                _bounded_frame(rows, len(widths), start, restart, i, rises, stretch)
+                widths.append(len(stretch))
+                start = restart = None
+            else:
+                raise ValueError(f"unexpected START/STOP at sample {i}")
+        if start is None:
+            if row[:6] != "110000":
+                raise ValueError(f"bus driven outside transaction at sample {i}")
+        else:
+            if scl and prev[0] == "0":
+                rises.append(i)
+            if tclk and not cclk:
+                stretch.append(i)
+        prev = row
+    if start is not None or len(widths) != len(_BOUNDED):
+        raise ValueError("expected 15 complete START/repeated START/STOP transactions")
+    if rows[0] != "11000000" or rows[-1] != "11000000":
+        raise ValueError("unexpected bounded idle state")
+    return tuple(widths)
 
 
 def waveform(rows):
