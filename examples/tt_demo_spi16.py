@@ -2,7 +2,9 @@
 
 Status: NOT YET TESTED ON PHYSICAL HARDWARE.
 Copy tt_host.py and this file onto the demo board's MicroPython filesystem.
-Replace PROJECT_NAME with the shuttle entry name if EdgeWeave is on a shuttle.
+Import run_demo and pass project_name with the actual EdgeWeave shuttle entry.
+Running this file directly assumes EdgeWeave is already selected. For a
+desktop simulation from the repository root, use python tt_replay.py.
 """
 from tt_host import TTDemoBoardAdapter, exchange16_mp
 
@@ -29,7 +31,7 @@ def run_demo(tt=None, project_name=None, clock_hz=12000000):
     host = TTDemoBoardAdapter(tt, project_name=project_name, clock_hz=clock_hz)
     host.reset_and_reload(SPI_STREAM16_WORDS, od=0)
     first = exchange16_mp(host, bytes(range(16)), timeout_ms=2000)
-    second = exchange16_mp(host, bytes(reversed(range(16))), timeout_ms=2000)
+    second = exchange16_mp(host, bytes(range(15, -1, -1)), timeout_ms=2000)
     print("First RX :", first.hex() if hasattr(first, "hex") else list(first))
     print("Second RX:", second.hex() if hasattr(second, "hex") else list(second))
     return first, second

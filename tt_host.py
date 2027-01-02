@@ -1,6 +1,6 @@
 """MicroPython host adapter for the Tiny Tapeout Demo Board.
 
-Status: tested only against a simulated DemoBoard pin interface (test_tt_host.py).
+Status: simulated board interface with RTL pin replay (tt_replay.py).
 NOT YET TESTED ON PHYSICAL HARDWARE.
 
 Official SDK and pin mapping source:
@@ -66,8 +66,8 @@ def _check_timeout(start, timeout_ms):
 def encode_load_nibbles(words, od=0):
     """Return loader nibbles (list of ints 0..15) for a halted engine.
 
-    Matches fpga/host_nibbles.py load_commands(), putting BEGIN (0) first so
-    sticky status is cleared before LOAD_OD (4 hi lo).
+    Matches fpga/host_nibbles.py load_commands(). BEGIN (0) clears sticky
+    status and invalidates the old image before LOAD_OD (4 hi lo).
     """
     if not (1 <= len(words) <= 256):
         raise ValueError("expected 1..256 instruction words")
@@ -97,6 +97,7 @@ class TTDemoBoardAdapter:
         self.ack_timeout_ms = ack_timeout_ms
         self._req = 0
         self._mode = 0
+        self._pending = False
         self._configure(project_name, rp_mode)
 
     def _configure(self, project_name, rp_mode):
@@ -122,22 +123,35 @@ class TTDemoBoardAdapter:
         self.tt.ui_in.value = (self._mode << 5) | (self._req << 4) | (nibble & 0xF)
 
     def reset(self, hold_ms=1, settle_ms=1):
-        """Assert active-low reset with host request and inputs held low."""
+        """Assert reset before changing a possibly unacknowledged request."""
+        self._pending = True
         self.tt.uio_oe_pico.value = 0
-        self._write_ui(0, MODE_STATUS, 0)
         self.tt.reset_project(True)
+        self._write_ui(0, MODE_STATUS, 0)
         _sleep_ms(hold_ms)
         self.tt.reset_project(False)
         _sleep_ms(settle_ms)
+        if self.tt.uo_out.value & 0xFF:
+            raise OSError("reset did not clear host outputs")
+        self._pending = False
+
+    def _require_synced(self):
+        if self._pending:
+            raise OSError("unconfirmed host transfer, reset and reload required")
 
     def read(self, mode=MODE_STATUS):
         """Select status or sample nibble on ui_in[6:5] without toggling request."""
+        self._require_synced()
         self._write_ui(0, mode, self._req)
         return self.tt.uo_out.value & 0xFF
 
     def command(self, nibble):
         """Present nibble on ui_in[3:0], toggle ui_in[4], and wait for matching uo_out[5]."""
-        nibble &= 0xF
+        self._require_synced()
+        if not isinstance(nibble, int) or not 0 <= nibble <= 15:
+            raise ValueError("expected one host nibble in 0..15")
+        # A timeout or port exception must leave data and request untouched.
+        self._pending = True
         # Present data before toggling request so bundled data is stable across 2-FF sync.
         self._write_ui(nibble, self._mode, self._req)
         next_req = self._req ^ 1
@@ -146,6 +160,7 @@ class TTDemoBoardAdapter:
         while True:
             uo = self.tt.uo_out.value & 0xFF
             if ((uo >> 5) & 1) == next_req:
+                self._pending = False
                 return uo
             if _check_timeout(start, self.ack_timeout_ms):
                 raise OSError("ACK timeout waiting for host_ack=%d" % next_req)
@@ -186,19 +201,25 @@ def load_verified_mp(io, words, od=0):
 def exchange_mp(io, payload, timeout_ms=1000, poll_ms=0):
     """MicroPython-safe equivalent of stream_host.exchange (V3 TX-guard aware)."""
     payload = bytes(payload)
+    if poll_ms < 0:
+        raise ValueError("negative poll interval")
     if io.read(MODE_STATUS) & BUSY:
         raise OSError("engine busy before STREAM")
     sent = 0
     result = bytearray()
     start = _now_ms()
-    partial_tx = False
+    # Only send STOP at a known command boundary with a confirmed ACK.
+    safe_to_stop = False
     try:
         io.command(9)
+        safe_to_stop = True
         while not _check_timeout(start, timeout_ms):
             flags = io.read(MODE_STATUS)
             if flags & RX_VALID:
                 result.append(read_byte(io))
+                safe_to_stop = False
                 io.command(7)
+                safe_to_stop = True
             elif not (flags & BUSY):
                 status = flags & STATUS_MASK
                 if status != 1 or len(result) != len(payload) or sent != len(payload):
@@ -207,22 +228,23 @@ def exchange_mp(io, payload, timeout_ms=1000, poll_ms=0):
             elif flags & STATUS_MASK:
                 raise OSError("stream status=%d" % (flags & STATUS_MASK))
             elif (flags & TX_READY) and sent < len(payload):
-                partial_tx = True
+                safe_to_stop = False
                 io.command(6)
                 for shift in (4, 0):
                     state = io.read(MODE_STATUS)
                     if (state & (BUSY | STATUS_MASK)) != BUSY:
                         raise OSError("LOAD_TX interrupted at byte %d status=%d" % (sent, state & STATUS_MASK))
                     io.command((payload[sent] >> shift) & 0xF)
-                partial_tx = False
+                safe_to_stop = True
                 sent += 1
             elif poll_ms > 0:
-                _sleep_ms(poll_ms)
+                remaining = timeout_ms - _elapsed_ms(_now_ms(), start)
+                _sleep_ms(min(poll_ms, max(0, remaining)))
         raise OSError("stream host timed out")
     except Exception:
         # Never send STOP (5) inside LOAD_TX — it would be consumed as TX data.
         try:
-            if not partial_tx and (io.read(MODE_STATUS) & BUSY):
+            if safe_to_stop and (io.read(MODE_STATUS) & BUSY):
                 io.command(5)
         except Exception:
             pass

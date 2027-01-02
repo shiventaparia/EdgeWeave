@@ -72,6 +72,27 @@ class HostTest(unittest.TestCase):
                     load_verified(io, [0x654321])
                 self.assertEqual(len(io.commands), n)
 
+    def test_unknown_ack_never_triggers_another_transfer(self):
+        from tt_host import exchange_mp
+
+        # Lose each ACK in turn, including STREAM and POP. A busy engine
+        # alone does not tell us whether another toggle is safe.
+        for helper in (exchange, exchange_mp):
+            for fail in range(5):
+                with self.subTest(helper=helper.__name__, fail=fail):
+                    io = Adapter([0, BUSY | TX_READY, BUSY, BUSY, BUSY | RX_VALID],
+                                 b"h", default=BUSY)
+
+                    def issue(nibble):
+                        io.commands.append(nibble)
+                        if len(io.commands) == fail + 1:
+                            raise OSError("lost ACK")
+
+                    io.command = issue
+                    with self.assertRaisesRegex(OSError, "lost ACK"):
+                        helper(io, [0x95])
+                    self.assertEqual(io.commands, [9, 6, 9, 5, 7][:fail+1])
+
     def test_late_halt_sends_no_payload(self):
         for state in (1, 6, BUSY | 6):
             io = Adapter([0, BUSY | TX_READY, state])

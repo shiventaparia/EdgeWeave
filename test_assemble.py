@@ -21,7 +21,7 @@ class AssemblerTests(unittest.TestCase):
                 assemble(source)
 
     def test_host_frame(self):
-        self.assertEqual(load_commands([0x100300], 3), "4 0 3 0 1 1 0 0 3 0 0 2")
+        self.assertEqual(load_commands([0x100300], 3), "0 4 0 3 1 1 0 0 3 0 0 2")
         self.assertEqual(load_commands([0]), "0 1 0 0 0 0 0 0 2")
         self.assertEqual(len(load_commands([0] * 256, 255).split()), 1797)
         for words, mask in (([], 0), ([0]*257, 0), ([1 << 24], 0), ([0], 256)):

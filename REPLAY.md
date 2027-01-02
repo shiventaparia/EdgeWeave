@@ -50,7 +50,7 @@ The first command runs the Python unit suite. The second includes those tests an
 
 ### What fast CI checks
 
-The [push and PR workflow](.github/workflows/ci.yml) runs the Python suite, compares the generated Tiny Tapeout overlay, elaborates the two FPGA hosts, executes the default simulations and checks control and memory proofs. The editable `rtl/` sources select behavioral memory by default. The generated `src/` selects the IHP store. Most of its 1.02 MB configuration describes 11,893 placement seeds. A fast run does not perform layout.
+The [push and PR workflow](.github/workflows/ci.yml) runs the Python suite, compares the generated Tiny Tapeout overlay, elaborates the two FPGA hosts, executes the default simulations, [replays the Python host](STREAMING.md#replay-the-tiny-tapeout-host) on RTL and IHP latches, and checks control and memory proofs. The editable `rtl/` sources select behavioral memory by default. The generated `src/` selects the IHP store. The [V3 configuration](src/config.json) defines 11,900 placement sites. A fast run does not perform layout.
 
 Use `python verify.py --ihp-cells DIR` with the pinned Icarus 13 and both `sg13cmos5l_udp.v` and `sg13cmos5l_stdcell.v` in DIR. The [simulator setup](.github/actions/setup-ihp-sim/action.yml) records the hashes. Icarus 11 can leave delayed IHP signals undriven. Both streaming and peripheral benches run against the functional cells. The shorter watchdog in `tb_service` overrides a bare-core parameter. A routed wrapper has a fixed budget, so service remains an RTL test.
 
